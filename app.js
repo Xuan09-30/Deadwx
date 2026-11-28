@@ -353,6 +353,9 @@ const state = {
   elapsedSeconds: 0,
   lastFrameTime: 0,
   refreshPromise: null,
+  playbackRequestId: 0,
+  audioStatus: "idle", // "idle" | "loading" | "playing" | "paused" | "no_preview" | "blocked"
+  loadedTrackKey: null,
 };
 
 /* ---------- DOM References ---------- */
@@ -1011,6 +1014,15 @@ function loadAlbumOntoTurntable(index, trackIndex = 0, spineEl = null, shouldPla
   state.activeIndex = index;
   state.activeTrackIndex = Math.max(0, Math.min(trackIndex, Math.max(0, album.tracks.length - 1)));
   state.elapsedSeconds = 0;
+  state.loadedTrackKey = null;
+  pauseAudio();
+  dom.waveformTimeLabel.textContent = "00:00";
+
+  // Pre-warm iTunes 30s preview lookup while the vinyl flies onto the platter
+  const targetTrack = album.tracks?.[state.activeTrackIndex];
+  if (targetTrack && shouldPlay) {
+    lookupItunesPreview(album, targetTrack);
+  }
 
   const targetSpine =
     spineEl || dom.recordShelf.querySelector(`.record-spine[data-index="${index}"]`);
@@ -1172,6 +1184,7 @@ function selectTrackOnActiveAlbum(trackIdx) {
 
   state.activeTrackIndex = trackIdx;
   state.elapsedSeconds = 0;
+  state.loadedTrackKey = null;
   dom.waveformTimeLabel.textContent = "00:00";
 
   // Subtle tonearm cue hop when moving between songs on the same vinyl
@@ -1183,7 +1196,255 @@ function selectTrackOnActiveAlbum(trackIdx) {
   }
 
   updateActiveTrackUI(album);
-  if (!state.isPlaying) setPlaying(true);
+  setPlaying(true);
+}
+
+/* ==========================================================================
+   Stage 3: Audio Engine (iTunes 30s Previews + Web Audio AnalyserNode)
+   ========================================================================== */
+
+const previewCache = new Map();
+
+const audioEngine = {
+  el: new Audio(),
+  ctx: null,
+  analyser: null,
+  source: null,
+  freqData: null,
+  timeData: null,
+  initialized: false,
+};
+
+audioEngine.el.crossOrigin = "anonymous";
+audioEngine.el.preload = "auto";
+audioEngine.el.volume = 0.85;
+
+audioEngine.el.addEventListener("ended", () => {
+  if (state.isPlaying) {
+    stepTrack(1);
+  }
+});
+
+audioEngine.el.addEventListener("error", () => {
+  if (state.isPlaying) {
+    state.audioStatus = "no_preview";
+    updateDeckStatusText();
+  }
+});
+
+function ensureAudioGraph() {
+  if (audioEngine.initialized) return;
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return;
+
+  const ctx = new AudioCtx();
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 256;
+  analyser.smoothingTimeConstant = 0.78;
+
+  const source = ctx.createMediaElementSource(audioEngine.el);
+  source.connect(analyser);
+  analyser.connect(ctx.destination);
+
+  audioEngine.ctx = ctx;
+  audioEngine.analyser = analyser;
+  audioEngine.source = source;
+  audioEngine.freqData = new Uint8Array(analyser.frequencyBinCount);
+  audioEngine.timeData = new Uint8Array(analyser.fftSize);
+  audioEngine.initialized = true;
+}
+
+function getTrackCacheKey(album, track) {
+  const artist = track?.artist || album?.artist || "";
+  const title = track?.name || album?.album || "";
+  return `${artist.toLowerCase()}::${title.toLowerCase()}`;
+}
+
+function normalizeText(str) {
+  return String(str || "")
+    .toLowerCase()
+    .replace(/\(feat\..*?\)|\[.*?\]|\(.*?remaster.*?\)|-\s*remaster.*$/gi, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function fetchItunesResults(term) {
+  const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=song&limit=6`;
+  const res = await fetch(url);
+  if (!res.ok) return [];
+  const data = await res.json();
+  return Array.isArray(data.results) ? data.results : [];
+}
+
+function pickBestItunesMatch(results, trackName, artistName) {
+  const targetTitle = normalizeText(trackName);
+  const targetArtist = normalizeText(artistName.split(",")[0]);
+
+  let best = null;
+  let bestScore = -1;
+
+  for (const item of results) {
+    if (!item.previewUrl) continue;
+    const itemTitle = normalizeText(item.trackName);
+    const itemArtist = normalizeText(item.artistName);
+
+    let score = 1;
+    if (itemTitle === targetTitle) score += 6;
+    else if (itemTitle.includes(targetTitle) || targetTitle.includes(itemTitle)) score += 3;
+
+    if (itemArtist === targetArtist) score += 5;
+    else if (itemArtist.includes(targetArtist) || targetArtist.includes(itemArtist)) score += 2;
+
+    if (score > bestScore) {
+      bestScore = score;
+      best = item;
+    }
+  }
+
+  return best?.previewUrl || null;
+}
+
+async function lookupItunesPreview(album, track) {
+  const key = getTrackCacheKey(album, track);
+  if (previewCache.has(key)) {
+    return previewCache.get(key);
+  }
+
+  const promise = (async () => {
+    const rawArtist = (track?.artist || album?.artist || "").split(",")[0].trim();
+    const rawTitle = (track?.name || album?.album || "").trim();
+    const cleanTitle = normalizeText(rawTitle);
+
+    try {
+      let results = await fetchItunesResults(`${rawTitle} ${rawArtist}`);
+      let previewUrl = pickBestItunesMatch(results, rawTitle, rawArtist);
+
+      if (!previewUrl && cleanTitle && cleanTitle !== rawTitle.toLowerCase()) {
+        results = await fetchItunesResults(`${cleanTitle} ${rawArtist}`);
+        previewUrl = pickBestItunesMatch(results, cleanTitle, rawArtist);
+      }
+
+      return previewUrl || null;
+    } catch {
+      return null;
+    }
+  })();
+
+  previewCache.set(key, promise);
+  return promise;
+}
+
+async function playActiveTrackAudio() {
+  const album = state.albums[state.activeIndex];
+  if (!album) return;
+  const track = album.tracks?.[state.activeTrackIndex] || { name: album.album, artist: album.artist };
+  const trackKey = getTrackCacheKey(album, track);
+  const reqId = ++state.playbackRequestId;
+
+  // Resume existing loaded track cleanly
+  if (state.loadedTrackKey === trackKey && audioEngine.el.src) {
+    try {
+      ensureAudioGraph();
+      if (audioEngine.ctx?.state === "suspended") {
+        await audioEngine.ctx.resume();
+      }
+      await audioEngine.el.play();
+      if (reqId !== state.playbackRequestId) return;
+      state.audioStatus = "playing";
+      updateDeckStatusText();
+    } catch (err) {
+      handleAudioPlayError(err);
+    }
+    return;
+  }
+
+  // Stop previous track while looking up the new 30s preview
+  audioEngine.el.pause();
+  audioEngine.el.removeAttribute("src");
+  audioEngine.el.load();
+  state.audioStatus = "loading";
+  updateDeckStatusText();
+
+  const previewUrl = await lookupItunesPreview(album, track);
+  if (reqId !== state.playbackRequestId || !state.isPlaying) return;
+
+  if (!previewUrl) {
+    state.loadedTrackKey = null;
+    state.audioStatus = "no_preview";
+    updateDeckStatusText();
+    return;
+  }
+
+  try {
+    ensureAudioGraph();
+    if (audioEngine.ctx?.state === "suspended") {
+      await audioEngine.ctx.resume();
+    }
+
+    audioEngine.el.src = previewUrl;
+    audioEngine.el.currentTime = 0;
+    state.loadedTrackKey = trackKey;
+
+    await audioEngine.el.play();
+    if (reqId !== state.playbackRequestId) return;
+    state.audioStatus = "playing";
+    updateDeckStatusText();
+  } catch (err) {
+    if (reqId !== state.playbackRequestId) return;
+    handleAudioPlayError(err);
+  }
+}
+
+function handleAudioPlayError(err) {
+  if (err?.name === "NotAllowedError") {
+    state.audioStatus = "blocked";
+    setPlaying(false);
+    return;
+  }
+  state.audioStatus = "no_preview";
+  updateDeckStatusText();
+}
+
+function pauseAudio() {
+  state.playbackRequestId++;
+  if (!audioEngine.el.paused) {
+    audioEngine.el.pause();
+  }
+  if (state.audioStatus === "playing" || state.audioStatus === "loading") {
+    state.audioStatus = "paused";
+  }
+}
+
+function updateDeckStatusText() {
+  const album = state.albums[state.activeIndex];
+  if (!album) {
+    dom.deckStatusLabel.textContent = "DECK IDLE · SELECT A SPINE";
+    return;
+  }
+
+  if (!state.isPlaying) {
+    dom.deckStatusLabel.textContent =
+      state.audioStatus === "blocked"
+        ? `CUED · CLICK PLAY FOR AUDIO`
+        : `PAUSED · ${album.code}`;
+    return;
+  }
+
+  switch (state.audioStatus) {
+    case "loading":
+      dom.deckStatusLabel.textContent = `TUNING PREVIEW · ${album.code}`;
+      break;
+    case "playing":
+      dom.deckStatusLabel.textContent = `SPINNING · ${album.code} · 30S PREVIEW`;
+      break;
+    case "no_preview":
+      dom.deckStatusLabel.textContent = `NO 30S PREVIEW · ${album.code}`;
+      break;
+    default:
+      dom.deckStatusLabel.textContent = `SPINNING · ${album.code}`;
+      break;
+  }
 }
 
 /* ---------- Playback State & Song-by-Song / Shelf Navigation ---------- */
@@ -1209,9 +1470,16 @@ function setPlaying(playing, silentIfUnloaded = false) {
     const trackNum = state.activeTrackIndex + 1;
     const total = Math.max(1, album.tracks.length);
     dom.playerEyebrow.textContent = `${playing ? "NOW SPINNING" : "CUED ON DECK"} · ${trackNum}/${total}`;
-    dom.deckStatusLabel.textContent = `${playing ? "SPINNING" : "PAUSED"} · ${album.code}`;
   }
 
+  if (playing) {
+    if (state.audioStatus === "blocked") state.audioStatus = "loading";
+    playActiveTrackAudio();
+  } else {
+    pauseAudio();
+  }
+
+  updateDeckStatusText();
   syncActiveSpineStyles();
 }
 
@@ -1284,7 +1552,7 @@ function hideErrorBanner() {
   dom.errorBanner.hidden = true;
 }
 
-/* ---------- Canvas Waveform (Stage 2 Standby Trace; Stage 3 Wires AnalyserNode) ---------- */
+/* ---------- Live Canvas Waveform (Web Audio API AnalyserNode) ---------- */
 function startWaveformLoop() {
   const canvas = dom.waveformCanvas;
   const ctx = canvas.getContext("2d");
@@ -1294,7 +1562,17 @@ function startWaveformLoop() {
     const dt = Math.min(0.05, (now - state.lastFrameTime) / 1000);
     state.lastFrameTime = now;
 
-    if (state.isPlaying) {
+    const hasLiveAudio =
+      state.isPlaying &&
+      audioEngine.initialized &&
+      audioEngine.analyser &&
+      !audioEngine.el.paused;
+
+    if (hasLiveAudio) {
+      const cur = audioEngine.el.currentTime || 0;
+      const dur = Number.isFinite(audioEngine.el.duration) ? audioEngine.el.duration : 30;
+      dom.waveformTimeLabel.textContent = `${formatTime(cur)} / ${formatTime(dur)}`;
+    } else if (state.isPlaying) {
       state.waveformPhase += dt * 4.2;
       state.elapsedSeconds += dt;
       dom.waveformTimeLabel.textContent = formatTime(state.elapsedSeconds);
@@ -1317,29 +1595,60 @@ function startWaveformLoop() {
       getComputedStyle(document.documentElement).getPropertyValue("--accent-color").trim() ||
       "#d97745";
 
-    const barCount = 76;
+    const barCount = 72;
     const step = w / barCount;
 
-    for (let i = 0; i < barCount; i++) {
-      const x = i * step + step * 0.5;
-      let amp = 2;
+    if (hasLiveAudio) {
+      audioEngine.analyser.getByteFrequencyData(audioEngine.freqData);
+      audioEngine.analyser.getByteTimeDomainData(audioEngine.timeData);
 
-      if (state.isPlaying) {
-        const waveA = Math.sin(i * 0.24 + state.waveformPhase);
-        const waveB = Math.cos(i * 0.11 - state.waveformPhase * 1.4);
-        const envelope = Math.sin((i / (barCount - 1)) * Math.PI);
-        amp = 4 + Math.abs(waveA * 0.65 + waveB * 0.35) * 28 * envelope;
-      } else if (state.activeIndex >= 0) {
-        amp = 3 + Math.abs(Math.sin(i * 0.35)) * 3;
+      for (let i = 0; i < barCount; i++) {
+        const x = i * step + step * 0.5;
+        // Mirror / distribute low-to-high frequencies cleanly across the bar span
+        const freqIdx = Math.min(
+          audioEngine.freqData.length - 1,
+          Math.floor((i / barCount) * (audioEngine.freqData.length * 0.72))
+        );
+        const timeIdx = Math.min(
+          audioEngine.timeData.length - 1,
+          Math.floor((i / barCount) * audioEngine.timeData.length)
+        );
+
+        const freqNorm = audioEngine.freqData[freqIdx] / 255;
+        const timeNorm = Math.abs(audioEngine.timeData[timeIdx] - 128) / 128;
+        const combined = Math.min(1, freqNorm * 0.75 + timeNorm * 0.65);
+        const amp = 3 + combined * (h * 0.42);
+
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 3;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(x, midY - amp);
+        ctx.lineTo(x, midY + amp);
+        ctx.stroke();
       }
+    } else {
+      for (let i = 0; i < barCount; i++) {
+        const x = i * step + step * 0.5;
+        let amp = 2;
 
-      ctx.strokeStyle = state.isPlaying ? accent : "rgba(242, 239, 233, 0.24)";
-      ctx.lineWidth = 3;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(x, midY - amp);
-      ctx.lineTo(x, midY + amp);
-      ctx.stroke();
+        if (state.isPlaying && state.audioStatus === "loading") {
+          amp = 3 + Math.abs(Math.sin(i * 0.25 + state.waveformPhase)) * 8;
+        } else if (state.activeIndex >= 0) {
+          amp = 3 + Math.abs(Math.sin(i * 0.35)) * 2.5;
+        }
+
+        ctx.strokeStyle =
+          state.isPlaying && state.audioStatus === "loading"
+            ? accent
+            : "rgba(242, 239, 233, 0.24)";
+        ctx.lineWidth = 3;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(x, midY - amp);
+        ctx.lineTo(x, midY + amp);
+        ctx.stroke();
+      }
     }
 
     requestAnimationFrame(drawFrame);
