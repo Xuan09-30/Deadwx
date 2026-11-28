@@ -362,6 +362,13 @@ const state = {
   playbackRequestId: 0,
   audioStatus: "idle", // "idle" | "loading" | "playing" | "paused" | "no_preview" | "blocked"
   loadedTrackKey: null,
+  crackleEnabled: true,
+  liveSyncEnabled: true,
+  liveSyncTimer: null,
+  lastRemoteTrackId: null,
+  volume: 0.85,
+  isMuted: false,
+  filterQuery: "",
 };
 
 /* ---------- DOM References ---------- */
@@ -373,6 +380,8 @@ const dom = {
   collectionCountLabel: document.getElementById("collectionCountLabel"),
   timeRangeSwitch: document.getElementById("timeRangeSwitch"),
   collectionHint: document.getElementById("collectionHint"),
+  crateFilterInput: document.getElementById("crateFilterInput"),
+  btnClearFilter: document.getElementById("btnClearFilter"),
 
   turntable: document.getElementById("turntable"),
   vinylDisc: document.getElementById("vinylDisc"),
@@ -385,9 +394,11 @@ const dom = {
   trackStrip: document.getElementById("trackStrip"),
   btnPrevLp: document.getElementById("btnPrevLp"),
   btnNextLp: document.getElementById("btnNextLp"),
+  btnCrackleToggle: document.getElementById("btnCrackleToggle"),
 
   playerCard: document.getElementById("playerCard"),
   playerCover: document.getElementById("playerCover"),
+  btnSleeveNotes: document.getElementById("btnSleeveNotes"),
   playerEyebrow: document.getElementById("playerEyebrow"),
   playerTitle: document.getElementById("playerTitle"),
   playerArtist: document.getElementById("playerArtist"),
@@ -395,10 +406,24 @@ const dom = {
   btnPrev: document.getElementById("btnPrev"),
   btnPlayPause: document.getElementById("btnPlayPause"),
   btnNext: document.getElementById("btnNext"),
+  btnMute: document.getElementById("btnMute"),
+  volumeSlider: document.getElementById("volumeSlider"),
+  volumeReadout: document.getElementById("volumeReadout"),
 
+  btnLiveSync: document.getElementById("btnLiveSync"),
   statusPill: document.getElementById("statusPill"),
   statusText: document.getElementById("statusText"),
   btnAuthAction: document.getElementById("btnAuthAction"),
+
+  sleeveModal: document.getElementById("sleeveModal"),
+  sleeveModalCover: document.getElementById("sleeveModalCover"),
+  sleeveModalCode: document.getElementById("sleeveModalCode"),
+  sleeveModalTitle: document.getElementById("sleeveModalTitle"),
+  sleeveModalArtist: document.getElementById("sleeveModalArtist"),
+  sleeveModalStats: document.getElementById("sleeveModalStats"),
+  sleeveModalTracks: document.getElementById("sleeveModalTracks"),
+  btnCloseSleeve: document.getElementById("btnCloseSleeve"),
+  sleeveModalSpotify: document.getElementById("sleeveModalSpotify"),
 
   authOverlay: document.getElementById("authOverlay"),
   authOverlayError: document.getElementById("authOverlayError"),
@@ -679,6 +704,7 @@ async function connectAndLoadSpotify() {
     dom.statusText.textContent = displayName.toUpperCase();
     dom.btnAuthAction.textContent = "DISCONNECT";
     dom.timeRangeSwitch.hidden = false;
+    dom.btnLiveSync.hidden = false;
 
     const groupedAlbums = groupTracksIntoAlbums(
       topTracksRes?.items || [],
@@ -703,6 +729,7 @@ async function connectAndLoadSpotify() {
     if (currentRes && currentRes.item && currentRes.item.album) {
       const currentAlbId = currentRes.item.album.id;
       const currentTrackId = currentRes.item.id;
+      state.lastRemoteTrackId = currentTrackId;
       const albIdx = state.albums.findIndex((a) => a.spotifyId === currentAlbId);
       if (albIdx >= 0) {
         const trackIdx = Math.max(
@@ -712,6 +739,8 @@ async function connectAndLoadSpotify() {
         loadAlbumOntoTurntable(albIdx, trackIdx, null, currentRes.is_playing !== false);
       }
     }
+
+    startLiveSync();
   } catch (err) {
     if (err.message === "NOT_AUTHENTICATED" || err.message.includes("reconnect")) {
       logoutToConnectScreen(err.message === "NOT_AUTHENTICATED" ? "" : err.message);
@@ -881,6 +910,9 @@ async function hydrateAlbumTracks(album) {
         : 0;
       state.activeTrackIndex = updatedIdx >= 0 ? updatedIdx : 0;
       updateActiveTrackUI(album);
+      if (!dom.sleeveModal.hidden) {
+        renderSleeveModalContent(album);
+      }
     }
   } catch {
     // Non-blocking: keep the played tracks if album tracklist lookup fails
@@ -898,8 +930,10 @@ function getDeterministicSwatch(seedStr, fallbackIdx) {
 
 /* ---------- Demo Crate Loader ---------- */
 function loadDemoCrate(showStatusDemo = true) {
+  stopLiveSync();
   state.mode = "demo";
   state.userProfile = null;
+  state.lastRemoteTrackId = null;
   state.albums = PLACEHOLDER_ALBUMS.map((alb, idx) => ({
     ...alb,
     coverUrl: generateSleeveCoverDataUrl(alb),
@@ -921,12 +955,14 @@ function loadDemoCrate(showStatusDemo = true) {
   state.activeIndex = -1;
   state.activeTrackIndex = 0;
   dom.timeRangeSwitch.hidden = true;
+  dom.btnLiveSync.hidden = true;
   dom.statusText.textContent = showStatusDemo ? "GUEST CRATE · DEMO" : "NOT CONNECTED";
   dom.btnAuthAction.textContent = "CONNECT";
   renderCollection();
 }
 
 function logoutToConnectScreen(errorMessage = "") {
+  stopLiveSync();
   clearTokens();
   setPlaying(false, true);
   applyRgbTheme(DEFAULT_THEME_RGB);
@@ -980,6 +1016,7 @@ function renderCollection() {
   });
 
   syncActiveSpineStyles();
+  applyCrateFilter(state.filterQuery);
 }
 
 function syncActiveSpineStyles() {
@@ -1130,6 +1167,7 @@ function animateRecordToTurntable(album, sourceEl, shouldPlay = true) {
     dom.vinylDisc.classList.remove("is-hidden-for-flight");
     dom.vinylDisc.classList.add("is-loaded");
     state.isAnimatingFlight = false;
+    if (shouldPlay) playNeedleDropSound();
     setPlaying(shouldPlay);
   };
 }
@@ -1802,8 +1840,338 @@ function setPlaying(playing, silentIfUnloaded = false) {
     pauseAudio();
   }
 
+  syncCrackleLoop();
   updateDeckStatusText();
   syncActiveSpineStyles();
+  if (!dom.sleeveModal.hidden && album) {
+    renderSleeveModalContent(album);
+  }
+}
+
+/* ==========================================================================
+   Feature 1: Web Audio Analog Needle Drop & Subtle Vinyl Crackle
+   ========================================================================== */
+
+const crackleNodes = {
+  buffer: null,
+  source: null,
+  gain: null,
+};
+
+function ensureCrackleBuffer(ctx) {
+  if (crackleNodes.buffer) return crackleNodes.buffer;
+  const length = ctx.sampleRate * 3;
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+
+  let lastOut = 0;
+  for (let i = 0; i < length; i++) {
+    const white = Math.random() * 2 - 1;
+    // Soft brownian surface warmth
+    lastOut = (lastOut + 0.03 * white) / 1.03;
+    let sample = lastOut * 1.4;
+    // Occasional tiny dust micro-pop
+    if (Math.random() < 0.00055) {
+      sample += (Math.random() * 2 - 1) * 0.55;
+    }
+    data[i] = sample;
+  }
+  crackleNodes.buffer = buffer;
+  return buffer;
+}
+
+function playNeedleDropSound() {
+  if (!state.crackleEnabled || state.isMuted) return;
+  if (!audioEngine.ctx || audioEngine.ctx.state !== "running") return;
+
+  const ctx = audioEngine.ctx;
+  const now = ctx.currentTime;
+
+  // Low stylus thud
+  const osc = ctx.createOscillator();
+  const thudGain = ctx.createGain();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(105, now);
+  osc.frequency.exponentialRampToValueAtTime(38, now + 0.09);
+
+  thudGain.gain.setValueAtTime(0.001, now);
+  thudGain.gain.linearRampToValueAtTime(0.08 * state.volume, now + 0.008);
+  thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+
+  osc.connect(thudGain);
+  thudGain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.14);
+
+  // Tiny groove entry tick
+  const tickLen = Math.floor(ctx.sampleRate * 0.025);
+  const tickBuf = ctx.createBuffer(1, tickLen, ctx.sampleRate);
+  const ch = tickBuf.getChannelData(0);
+  for (let i = 0; i < tickLen; i++) {
+    ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (tickLen * 0.22));
+  }
+  const tickSrc = ctx.createBufferSource();
+  tickSrc.buffer = tickBuf;
+  const bp = ctx.createBiquadFilter();
+  bp.type = "bandpass";
+  bp.frequency.value = 1900;
+  const tickGain = ctx.createGain();
+  tickGain.gain.value = 0.06 * state.volume;
+  tickSrc.connect(bp);
+  bp.connect(tickGain);
+  tickGain.connect(ctx.destination);
+  tickSrc.start(now);
+}
+
+function syncCrackleLoop() {
+  const shouldRun =
+    state.isPlaying &&
+    state.crackleEnabled &&
+    !state.isMuted &&
+    audioEngine.ctx &&
+    audioEngine.ctx.state === "running";
+
+  if (!shouldRun) {
+    if (crackleNodes.source) {
+      try { crackleNodes.source.stop(); } catch {}
+      try { crackleNodes.source.disconnect(); } catch {}
+      crackleNodes.source = null;
+    }
+    return;
+  }
+
+  if (crackleNodes.source) {
+    if (crackleNodes.gain) {
+      crackleNodes.gain.gain.setTargetAtTime(0.024 * state.volume, audioEngine.ctx.currentTime, 0.05);
+    }
+    return;
+  }
+
+  const ctx = audioEngine.ctx;
+  const src = ctx.createBufferSource();
+  src.buffer = ensureCrackleBuffer(ctx);
+  src.loop = true;
+
+  const hp = ctx.createBiquadFilter();
+  hp.type = "highpass";
+  hp.frequency.value = 340;
+
+  const lp = ctx.createBiquadFilter();
+  lp.type = "lowpass";
+  lp.frequency.value = 4200;
+
+  const gain = ctx.createGain();
+  gain.gain.value = 0.024 * state.volume;
+
+  src.connect(hp);
+  hp.connect(lp);
+  lp.connect(gain);
+  gain.connect(ctx.destination);
+  src.start();
+
+  crackleNodes.source = src;
+  crackleNodes.gain = gain;
+}
+
+function toggleCrackle() {
+  unlockAudioOnGesture();
+  state.crackleEnabled = !state.crackleEnabled;
+  dom.btnCrackleToggle.classList.toggle("is-active", state.crackleEnabled);
+  dom.btnCrackleToggle.setAttribute("aria-pressed", String(state.crackleEnabled));
+  syncCrackleLoop();
+}
+
+/* ==========================================================================
+   Feature 3: Live "Now Playing" Auto-Sync (Polls every 20s)
+   ========================================================================== */
+
+function startLiveSync() {
+  stopLiveSync();
+  if (state.mode !== "spotify" || !state.liveSyncEnabled) return;
+  state.liveSyncTimer = window.setInterval(pollCurrentlyPlaying, 20_000);
+}
+
+function stopLiveSync() {
+  if (state.liveSyncTimer) {
+    clearInterval(state.liveSyncTimer);
+    state.liveSyncTimer = null;
+  }
+}
+
+function toggleLiveSync() {
+  state.liveSyncEnabled = !state.liveSyncEnabled;
+  dom.btnLiveSync.classList.toggle("is-active", state.liveSyncEnabled);
+  dom.btnLiveSync.setAttribute("aria-pressed", String(state.liveSyncEnabled));
+  if (state.liveSyncEnabled && state.mode === "spotify") {
+    startLiveSync();
+    pollCurrentlyPlaying();
+  } else {
+    stopLiveSync();
+  }
+}
+
+async function pollCurrentlyPlaying() {
+  if (state.mode !== "spotify" || !state.liveSyncEnabled || document.hidden) return;
+  try {
+    const currentRes = await spotifyFetch("/v1/me/player/currently-playing");
+    if (!currentRes || !currentRes.item || !currentRes.item.album) return;
+
+    const track = currentRes.item;
+    if (track.id === state.lastRemoteTrackId) return;
+    state.lastRemoteTrackId = track.id;
+
+    const albId = track.album.id;
+    let albIdx = state.albums.findIndex((a) => a.spotifyId === albId);
+
+    // If the currently playing album isn't in the current shelf yet, prepend it
+    if (albIdx < 0) {
+      const merged = groupTracksIntoAlbums([], [], currentRes);
+      if (merged.length) {
+        state.albums.unshift(merged[0]);
+        state.albums.forEach((a, i) => {
+          a.code = `DWX-${String(i + 1).padStart(2, "0")}`;
+        });
+        renderCollection();
+        hydrateSpineColors([state.albums[0]]);
+        albIdx = 0;
+      }
+    }
+
+    if (albIdx >= 0) {
+      const album = state.albums[albIdx];
+      let trackIdx = album.tracks.findIndex((t) => t.id === track.id);
+      if (trackIdx < 0) {
+        album.tracks.unshift({
+          id: track.id,
+          name: track.name,
+          artist: (track.artists || []).map((a) => a.name).join(", ") || album.artist,
+          durationMs: track.duration_ms || 0,
+          trackNumber: track.track_number || 1,
+          spotifyUrl: track.external_urls?.spotify || `https://open.spotify.com/track/${track.id}`,
+          previewUrl: track.preview_url || null,
+          played: true,
+          source: "currently-playing",
+        });
+        trackIdx = 0;
+      }
+      loadAlbumOntoTurntable(albIdx, trackIdx, null, currentRes.is_playing !== false);
+    }
+  } catch {
+    // Silent background polling
+  }
+}
+
+/* ==========================================================================
+   Feature 4: Back-Sleeve Liner Notes Modal
+   ========================================================================== */
+
+function openSleeveModal() {
+  const album = state.albums[state.activeIndex];
+  if (!album) return;
+  renderSleeveModalContent(album);
+  dom.sleeveModal.hidden = false;
+  hydrateAlbumTracks(album);
+}
+
+function closeSleeveModal() {
+  dom.sleeveModal.hidden = true;
+}
+
+function renderSleeveModalContent(album) {
+  dom.sleeveModalCover.src = album.coverUrl;
+  dom.sleeveModalCode.textContent = album.code;
+  dom.sleeveModalTitle.textContent = album.album;
+  dom.sleeveModalArtist.textContent = album.artist;
+
+  const year = album.releaseDate ? album.releaseDate.slice(0, 4) : "PRESSING";
+  const playedCount = (album.tracks || []).filter((t) => t.played).length;
+  const totalTracks = album.totalTracks || album.tracks?.length || 1;
+  dom.sleeveModalStats.textContent = `${year} · ${totalTracks} TRACKS · ${playedCount} IN YOUR ROTATION`;
+
+  if (album.albumUrl) {
+    dom.sleeveModalSpotify.href = album.albumUrl;
+  } else {
+    dom.sleeveModalSpotify.href = `https://open.spotify.com/search/${encodeURIComponent(`${album.album} ${album.artist}`)}`;
+  }
+
+  dom.sleeveModalTracks.innerHTML = "";
+  (album.tracks || []).forEach((t, idx) => {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "sleeve-track-row";
+    if (idx === state.activeTrackIndex) row.classList.add("is-active");
+
+    const durLabel = t.durationMs ? formatTime(t.durationMs / 1000) : "00:30";
+    row.innerHTML = `
+      <span class="sleeve-track-row__num">${String(idx + 1).padStart(2, "0")}</span>
+      <span class="sleeve-track-row__name">${escapeHtml(t.name)}</span>
+      <span>${t.played ? '<span class="sleeve-track-row__played" title="In your Spotify listening history"></span>' : ""}</span>
+      <span class="sleeve-track-row__dur">${durLabel}</span>
+    `;
+    row.addEventListener("click", () => {
+      selectTrackOnActiveAlbum(idx);
+      closeSleeveModal();
+    });
+    dom.sleeveModalTracks.appendChild(row);
+  });
+}
+
+/* ==========================================================================
+   Feature 5: Volume / Mute & Quick Crate Filter
+   ========================================================================== */
+
+function applyVolumeSettings() {
+  const effectiveVol = state.isMuted ? 0 : state.volume;
+  audioEngine.el.volume = effectiveVol;
+  audioEngine.el.muted = state.isMuted;
+
+  dom.volumeSlider.value = String(state.isMuted ? 0 : state.volume);
+  dom.volumeReadout.textContent = state.isMuted ? "MUTE" : `${Math.round(state.volume * 100)}%`;
+  dom.playerCard.classList.toggle("is-muted", state.isMuted || state.volume === 0);
+  syncCrackleLoop();
+}
+
+function setVolume(val) {
+  const clamped = Math.max(0, Math.min(1, Number(val)));
+  state.volume = clamped;
+  state.isMuted = clamped === 0;
+  applyVolumeSettings();
+}
+
+function toggleMute() {
+  unlockAudioOnGesture();
+  if (state.isMuted) {
+    state.isMuted = false;
+    if (state.volume === 0) state.volume = 0.85;
+  } else {
+    state.isMuted = true;
+  }
+  applyVolumeSettings();
+}
+
+function applyCrateFilter(query) {
+  state.filterQuery = query;
+  const q = String(query || "").trim().toLowerCase();
+  dom.btnClearFilter.hidden = q.length === 0;
+
+  const spines = dom.recordShelf.querySelectorAll(".record-spine");
+  let visibleCount = 0;
+
+  spines.forEach((el) => {
+    const idx = Number(el.dataset.index);
+    const alb = state.albums[idx];
+    const matches =
+      !q ||
+      (alb && (alb.album.toLowerCase().includes(q) || alb.artist.toLowerCase().includes(q)));
+    el.classList.toggle("is-filtered-out", !matches);
+    if (matches) visibleCount++;
+  });
+
+  const total = state.albums.length;
+  const labelSuffix = state.mode === "spotify" ? "SPOTIFY PRESSINGS" : "PRESSINGS IN CRATE";
+  dom.collectionCountLabel.textContent = q
+    ? `${visibleCount} / ${total} MATCHING`
+    : `${total} ${labelSuffix}`;
 }
 
 function togglePlayPause() {
@@ -2003,6 +2371,25 @@ function bindEvents() {
   dom.btnPrevLp.addEventListener("click", () => stepShelf(-1));
   dom.btnNextLp.addEventListener("click", () => stepShelf(1));
 
+  dom.btnCrackleToggle.addEventListener("click", toggleCrackle);
+  dom.btnLiveSync.addEventListener("click", toggleLiveSync);
+
+  dom.btnSleeveNotes.addEventListener("click", openSleeveModal);
+  dom.btnCloseSleeve.addEventListener("click", closeSleeveModal);
+  dom.sleeveModal.addEventListener("click", (e) => {
+    if (e.target === dom.sleeveModal) closeSleeveModal();
+  });
+
+  dom.volumeSlider.addEventListener("input", (e) => setVolume(e.target.value));
+  dom.btnMute.addEventListener("click", toggleMute);
+
+  dom.crateFilterInput.addEventListener("input", (e) => applyCrateFilter(e.target.value));
+  dom.btnClearFilter.addEventListener("click", () => {
+    dom.crateFilterInput.value = "";
+    applyCrateFilter("");
+    dom.crateFilterInput.focus();
+  });
+
   dom.waveformCanvas.addEventListener("click", (e) => {
     if (!audioEngine.el.getAttribute("src")) return;
     const dur = audioEngine.el.duration;
@@ -2057,9 +2444,28 @@ function bindEvents() {
 
   // Keyboard shortcuts
   window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (!dom.sleeveModal.hidden) {
+        closeSleeveModal();
+        return;
+      }
+      if (document.activeElement === dom.crateFilterInput) {
+        dom.crateFilterInput.value = "";
+        applyCrateFilter("");
+        dom.crateFilterInput.blur();
+        return;
+      }
+    }
+
     if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
-    if (!dom.authOverlay.hidden) return;
-    if (e.code === "Space") {
+    if (!dom.authOverlay.hidden || !dom.sleeveModal.hidden) return;
+
+    if (e.key === "/") {
+      e.preventDefault();
+      dom.crateFilterInput.focus();
+    } else if (e.key === "m" || e.key === "M") {
+      toggleMute();
+    } else if (e.code === "Space") {
       e.preventDefault();
       togglePlayPause();
     } else if (e.code === "ArrowRight") {

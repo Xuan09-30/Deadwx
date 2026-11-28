@@ -51,6 +51,18 @@
       </div>
 
       <div class="top-bar__right">
+        <button
+          type="button"
+          class="live-pill is-active"
+          id="btnLiveSync"
+          aria-pressed="true"
+          title="Auto-sync currently playing Spotify track every 20s"
+          hidden
+        >
+          <span class="live-pill__dot" aria-hidden="true"></span>
+          <span>LIVE</span>
+        </button>
+
         <div class="status-pill" id="statusPill">
           <span class="status-dot" aria-hidden="true"></span>
           <span class="status-text" id="statusText">NOT CONNECTED</span>
@@ -93,9 +105,18 @@
           </div>
 
           <!-- Left deck controls -->
-          <div class="turntable__deck-controls" aria-hidden="true">
-            <div class="strobe-dot" id="strobeDot"></div>
-            <span class="deck-micro-text">QUARTZ</span>
+          <div class="turntable__deck-controls">
+            <div class="strobe-dot" id="strobeDot" aria-hidden="true"></div>
+            <span class="deck-micro-text" aria-hidden="true">QUARTZ</span>
+            <button
+              type="button"
+              class="crackle-toggle is-active"
+              id="btnCrackleToggle"
+              aria-pressed="true"
+              title="Toggle subtle analog needle-drop & vinyl crackle"
+            >
+              CRACKLE
+            </button>
           </div>
 
           <!-- Platter & Spinning Vinyl Record -->
@@ -145,7 +166,13 @@
 
       <!-- BOTTOM-RIGHT COMPACT PLAYER CARD -->
       <aside class="player-card" id="playerCard" aria-label="Now playing controls">
-        <div class="player-card__cover-wrap">
+        <button
+          type="button"
+          class="player-card__cover-wrap"
+          id="btnSleeveNotes"
+          title="Flip sleeve for liner notes & tracklist"
+          aria-label="Open album liner notes"
+        >
           <img
             id="playerCover"
             class="player-card__cover"
@@ -154,7 +181,8 @@
           <div class="player-card__cover-empty" id="playerCoverEmpty" aria-hidden="true">
             <span></span>
           </div>
-        </div>
+          <span class="player-card__cover-hint mono-label" aria-hidden="true">NOTES</span>
+        </button>
 
         <div class="player-card__info">
           <div class="player-card__top-row">
@@ -181,7 +209,7 @@
             class="ctrl-btn"
             id="btnPrev"
             aria-label="Previous track"
-            title="Previous track (holds to step LP)"
+            title="Previous track"
           >
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polygon points="19 20 9 12 19 4 19 20"></polygon>
@@ -218,6 +246,37 @@
             </svg>
           </button>
         </div>
+
+        <div class="player-card__volume-row">
+          <button
+            type="button"
+            class="vol-mute-btn"
+            id="btnMute"
+            aria-label="Toggle mute (M)"
+            title="Mute / Unmute (M)"
+          >
+            <svg class="icon-vol-on" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            </svg>
+            <svg class="icon-vol-off" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <line x1="23" y1="9" x2="17" y2="15"></line>
+              <line x1="17" y1="9" x2="23" y2="15"></line>
+            </svg>
+          </button>
+          <input
+            type="range"
+            class="volume-slider"
+            id="volumeSlider"
+            min="0"
+            max="1"
+            step="0.01"
+            value="0.85"
+            aria-label="Playback volume"
+          />
+          <span class="mono-label vol-readout" id="volumeReadout">85%</span>
+        </div>
       </aside>
     </main>
 
@@ -234,7 +293,29 @@
           <button type="button" class="range-btn" data-range="long_term" aria-pressed="false">All time</button>
         </div>
 
-        <span class="mono-label collection-dock__hint" id="collectionHint">CLICK A SPINE TO SPIN</span>
+        <div class="crate-filter-wrap">
+          <div class="crate-filter">
+            <input
+              type="search"
+              id="crateFilterInput"
+              class="crate-filter__input"
+              placeholder="Filter crate (/)"
+              aria-label="Filter albums by title or artist"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button
+              type="button"
+              id="btnClearFilter"
+              class="crate-filter__clear"
+              aria-label="Clear crate filter"
+              hidden
+            >
+              ×
+            </button>
+          </div>
+          <span class="mono-label collection-dock__hint" id="collectionHint">CLICK A SPINE TO SPIN</span>
+        </div>
       </div>
 
       <div class="shelf-viewport" id="shelfViewport">
@@ -242,6 +323,41 @@
         <div class="shelf-ledge" aria-hidden="true"></div>
       </div>
     </section>
+  </div>
+
+  <!-- Back-Sleeve Liner Notes Modal -->
+  <div class="sleeve-modal" id="sleeveModal" role="dialog" aria-modal="true" aria-labelledby="sleeveModalTitle" hidden>
+    <div class="sleeve-card">
+      <div class="sleeve-card__header">
+        <div class="sleeve-card__art-wrap">
+          <img id="sleeveModalCover" class="sleeve-card__art" alt="Album cover" />
+        </div>
+        <div class="sleeve-card__meta">
+          <div class="mono-label sleeve-card__code" id="sleeveModalCode">DWX-01</div>
+          <h2 class="sleeve-card__title" id="sleeveModalTitle">Album Title</h2>
+          <p class="sleeve-card__artist" id="sleeveModalArtist">Artist</p>
+          <div class="sleeve-card__stats mono-label" id="sleeveModalStats"></div>
+        </div>
+        <button type="button" class="sleeve-card__close" id="btnCloseSleeve" aria-label="Close liner notes">
+          ESC
+        </button>
+      </div>
+      <div class="sleeve-card__tracks" id="sleeveModalTracks"></div>
+      <div class="sleeve-card__footer">
+        <span class="mono-label sleeve-card__legend">
+          <span class="legend-dot" aria-hidden="true"></span> IN YOUR SPOTIFY HISTORY
+        </span>
+        <a
+          id="sleeveModalSpotify"
+          class="spotify-link mono-label"
+          href="https://open.spotify.com/"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          OPEN ALBUM IN SPOTIFY ↗
+        </a>
+      </div>
+    </div>
   </div>
 
   <!-- Connect Spotify Screen (Shown when logged out) -->
