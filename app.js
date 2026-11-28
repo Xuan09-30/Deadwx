@@ -4,7 +4,13 @@
    ========================================================================== */
 
 const CLIENT_ID = "b2bc47b5021b4ba5affddb7e8e439853";
-const REDIRECT_URI = "http://127.0.0.1:5500/";
+// Redirect automatically from localhost to 127.0.0.1 because Spotify rejects "localhost" redirect URIs
+if (window.location.hostname === "localhost") {
+  window.location.replace(
+    window.location.href.replace("://localhost", "://127.0.0.1")
+  );
+}
+const REDIRECT_URI = `${window.location.origin}${window.location.pathname}`;
 const SPOTIFY_SCOPES = [
   "user-top-read",
   "user-read-recently-played",
@@ -385,6 +391,7 @@ const dom = {
   playerEyebrow: document.getElementById("playerEyebrow"),
   playerTitle: document.getElementById("playerTitle"),
   playerArtist: document.getElementById("playerArtist"),
+  btnOpenSpotify: document.getElementById("btnOpenSpotify"),
   btnPrev: document.getElementById("btnPrev"),
   btnPlayPause: document.getElementById("btnPlayPause"),
   btnNext: document.getElementById("btnNext"),
@@ -778,6 +785,7 @@ function groupTracksIntoAlbums(topTracks, recentItems, currentPlayback) {
         album: alb.name,
         artist: (alb.artists || []).map((a) => a.name).join(", ") || "Unknown Artist",
         coverUrl,
+        albumUrl: alb.external_urls?.spotify || `https://open.spotify.com/album/${albId}`,
         totalTracks: alb.total_tracks || 1,
         releaseDate: alb.release_date || "",
         spineBg: swatch.bg,
@@ -802,6 +810,8 @@ function groupTracksIntoAlbums(topTracks, recentItems, currentPlayback) {
         artist: (rawTrack.artists || []).map((a) => a.name).join(", ") || entry.artist,
         durationMs: rawTrack.duration_ms || 0,
         trackNumber: rawTrack.track_number || entry.tracks.length + 1,
+        spotifyUrl: rawTrack.external_urls?.spotify || `https://open.spotify.com/track/${rawTrack.id}`,
+        previewUrl: rawTrack.preview_url || null,
         played: true,
         source,
       });
@@ -845,18 +855,23 @@ async function hydrateAlbumTracks(album) {
       return;
     }
 
-    const playedIds = new Set(album.tracks.map((t) => t.id));
+    const existingMap = new Map(album.tracks.map((t) => [t.id, t]));
     const currentTrackId = album.tracks[state.activeTrackIndex]?.id;
 
-    album.tracks = items.map((t) => ({
-      id: t.id,
-      name: t.name,
-      artist: (t.artists || []).map((a) => a.name).join(", ") || album.artist,
-      durationMs: t.duration_ms || 0,
-      trackNumber: t.track_number || 1,
-      played: playedIds.has(t.id),
-      source: playedIds.has(t.id) ? "played" : "album",
-    }));
+    album.tracks = items.map((t) => {
+      const prev = existingMap.get(t.id);
+      return {
+        id: t.id,
+        name: t.name,
+        artist: (t.artists || []).map((a) => a.name).join(", ") || album.artist,
+        durationMs: t.duration_ms || 0,
+        trackNumber: t.track_number || 1,
+        spotifyUrl: t.external_urls?.spotify || prev?.spotifyUrl || `https://open.spotify.com/track/${t.id}`,
+        previewUrl: t.preview_url || prev?.previewUrl || null,
+        played: Boolean(prev),
+        source: prev ? "played" : "album",
+      };
+    });
     album.fullTracksLoaded = true;
 
     // Keep the exact song selected if this album is still on the turntable
@@ -1001,6 +1016,7 @@ function syncTimeRangeUI() {
 
 function handleSpineSelect(index, spineEl) {
   if (index < 0 || index >= state.albums.length) return;
+  unlockAudioOnGesture();
 
   if (index === state.activeIndex && !state.isAnimatingFlight) {
     togglePlayPause();
@@ -1363,6 +1379,19 @@ function updateActiveTrackUI(album) {
     : `${album.code} · ${album.album}`;
 
   dom.playerEyebrow.textContent = `${state.isPlaying ? "NOW SPINNING" : "CUED ON DECK"} · ${trackNum}/${total}`;
+
+  if (dom.btnOpenSpotify) {
+    if (track?.spotifyUrl) {
+      dom.btnOpenSpotify.href = track.spotifyUrl;
+    } else if (album.albumUrl) {
+      dom.btnOpenSpotify.href = album.albumUrl;
+    } else {
+      const q = encodeURIComponent(`${track?.name || album.album} ${album.artist}`);
+      dom.btnOpenSpotify.href = `https://open.spotify.com/search/${q}`;
+    }
+    dom.btnOpenSpotify.hidden = false;
+  }
+
   renderTrackStrip(album);
 }
 
@@ -1405,6 +1434,7 @@ function selectTrackOnActiveAlbum(trackIdx) {
   if (!album || !album.tracks.length) return;
   if (trackIdx < 0 || trackIdx >= album.tracks.length) return;
 
+  unlockAudioOnGesture();
   state.activeTrackIndex = trackIdx;
   state.elapsedSeconds = 0;
   state.loadedTrackKey = null;
@@ -1449,7 +1479,10 @@ audioEngine.el.addEventListener("ended", () => {
 });
 
 audioEngine.el.addEventListener("error", () => {
+  // Ignore spurious errors when src was intentionally cleared or paused
+  if (!audioEngine.el.getAttribute("src")) return;
   if (state.isPlaying) {
+    state.loadedTrackKey = null;
     state.audioStatus = "no_preview";
     updateDeckStatusText();
   }
@@ -1477,6 +1510,13 @@ function ensureAudioGraph() {
   audioEngine.initialized = true;
 }
 
+function unlockAudioOnGesture() {
+  ensureAudioGraph();
+  if (audioEngine.ctx && audioEngine.ctx.state === "suspended") {
+    audioEngine.ctx.resume().catch(() => {});
+  }
+}
+
 function getTrackCacheKey(album, track) {
   const artist = track?.artist || album?.artist || "";
   const title = track?.name || album?.album || "";
@@ -1485,24 +1525,33 @@ function getTrackCacheKey(album, track) {
 
 function normalizeText(str) {
   return String(str || "")
+    .normalize("NFKC")
     .toLowerCase()
-    .replace(/\(feat\..*?\)|\[.*?\]|\(.*?remaster.*?\)|-\s*remaster.*$/gi, "")
-    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s*\((?:feat|ft|with|remaster|live|mono|stereo|deluxe|version|edit|acoustic|radio)[^)]*\)/gi, "")
+    .replace(/\s*\[[^\]]*\]/g, "")
+    .replace(/\s*-\s*(?:remaster|live|mono|stereo|single|radio edit|acoustic|deluxe).*$/gi, "")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
 
-async function fetchItunesResults(term) {
-  const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=song&limit=6`;
+function hasNonAsciiOrCjk(str) {
+  return /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(String(str || ""));
+}
+
+async function fetchItunesResults(term, country = "") {
+  const countryParam = country ? `&country=${country}` : "";
+  const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=song&limit=10${countryParam}`;
   const res = await fetch(url);
-  if (!res.ok) return [];
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = await res.json();
   return Array.isArray(data.results) ? data.results : [];
 }
 
-function pickBestItunesMatch(results, trackName, artistName) {
+function pickBestItunesMatch(results, trackName, artistName, albumName = "", allowLooseTitleOnly = false) {
   const targetTitle = normalizeText(trackName);
-  const targetArtist = normalizeText(artistName.split(",")[0]);
+  const targetArtist = normalizeText((artistName || "").split(",")[0]);
+  const targetAlbum = normalizeText(albumName);
 
   let best = null;
   let bestScore = -1;
@@ -1511,16 +1560,31 @@ function pickBestItunesMatch(results, trackName, artistName) {
     if (!item.previewUrl) continue;
     const itemTitle = normalizeText(item.trackName);
     const itemArtist = normalizeText(item.artistName);
+    const itemAlbum = normalizeText(item.collectionName);
+    if (!itemTitle) continue;
 
-    let score = 1;
-    if (itemTitle === targetTitle) score += 6;
-    else if (itemTitle.includes(targetTitle) || targetTitle.includes(itemTitle)) score += 3;
+    let titleScore = 0;
+    if (targetTitle && itemTitle === targetTitle) titleScore = 8;
+    else if (targetTitle && (itemTitle.includes(targetTitle) || targetTitle.includes(itemTitle))) titleScore = 4;
 
-    if (itemArtist === targetArtist) score += 5;
-    else if (itemArtist.includes(targetArtist) || targetArtist.includes(itemArtist)) score += 2;
+    let artistScore = 0;
+    if (targetArtist && itemArtist === targetArtist) artistScore = 7;
+    else if (targetArtist && (itemArtist.includes(targetArtist) || targetArtist.includes(itemArtist))) artistScore = 4;
 
-    if (score > bestScore) {
-      bestScore = score;
+    let albumScore = 0;
+    if (targetAlbum && itemAlbum && (itemAlbum.includes(targetAlbum) || targetAlbum.includes(itemAlbum))) {
+      albumScore = 3;
+    }
+
+    // Require meaningful title match + (artist or album match, unless loose exact-title fallback is allowed)
+    if (titleScore === 0) continue;
+    if (artistScore === 0 && albumScore === 0) {
+      if (!allowLooseTitleOnly || titleScore < 8) continue;
+    }
+
+    const totalScore = titleScore + artistScore + albumScore;
+    if (totalScore > bestScore) {
+      bestScore = totalScore;
       best = item;
     }
   }
@@ -1529,33 +1593,69 @@ function pickBestItunesMatch(results, trackName, artistName) {
 }
 
 async function lookupItunesPreview(album, track) {
+  if (track?.previewUrl) {
+    return track.previewUrl;
+  }
+
   const key = getTrackCacheKey(album, track);
   if (previewCache.has(key)) {
     return previewCache.get(key);
   }
 
+  const rawArtist = (track?.artist || album?.artist || "").split(",")[0].trim();
+  const rawTitle = (track?.name || album?.album || "").trim();
+  const cleanTitle = normalizeText(rawTitle) || rawTitle.toLowerCase();
+  const cleanArtist = normalizeText(rawArtist) || rawArtist.toLowerCase();
+  const albumTitle = album?.album || "";
+
   const promise = (async () => {
-    const rawArtist = (track?.artist || album?.artist || "").split(",")[0].trim();
-    const rawTitle = (track?.name || album?.album || "").trim();
-    const cleanTitle = normalizeText(rawTitle);
+    const queries = [
+      { term: `${rawTitle} ${rawArtist}`, country: "", loose: false },
+    ];
 
-    try {
-      let results = await fetchItunesResults(`${rawTitle} ${rawArtist}`);
-      let previewUrl = pickBestItunesMatch(results, rawTitle, rawArtist);
-
-      if (!previewUrl && cleanTitle && cleanTitle !== rawTitle.toLowerCase()) {
-        results = await fetchItunesResults(`${cleanTitle} ${rawArtist}`);
-        previewUrl = pickBestItunesMatch(results, cleanTitle, rawArtist);
-      }
-
-      return previewUrl || null;
-    } catch {
-      return null;
+    if (cleanTitle !== rawTitle.toLowerCase() || cleanArtist !== rawArtist.toLowerCase()) {
+      queries.push({ term: `${cleanTitle} ${cleanArtist}`, country: "", loose: false });
     }
+
+    // Regional storefronts help significantly for Cantonese/Mandarin/Japanese/Korean pressings
+    if (hasNonAsciiOrCjk(`${rawTitle} ${rawArtist}`)) {
+      queries.push({ term: `${cleanTitle} ${cleanArtist}`, country: "HK", loose: true });
+      queries.push({ term: `${cleanTitle} ${cleanArtist}`, country: "TW", loose: true });
+      queries.push({ term: `${cleanTitle} ${cleanArtist}`, country: "JP", loose: true });
+      queries.push({ term: cleanTitle, country: "HK", loose: true });
+    }
+
+    // Title-only fallback when Spotify uses Romanized/Hanzi artist vs iTunes
+    queries.push({ term: cleanTitle, country: "", loose: true });
+
+    let hadNetworkError = false;
+
+    for (const q of queries) {
+      if (!q.term.trim()) continue;
+      try {
+        const results = await fetchItunesResults(q.term, q.country);
+        const match = pickBestItunesMatch(results, rawTitle, rawArtist, albumTitle, q.loose);
+        if (match) {
+          return match;
+        }
+      } catch {
+        hadNetworkError = true;
+      }
+    }
+
+    // Never poison cache on transient network errors so retrying later works
+    if (hadNetworkError) {
+      previewCache.delete(key);
+    }
+    return null;
   })();
 
   previewCache.set(key, promise);
-  return promise;
+  const resolved = await promise;
+  if (!resolved) {
+    previewCache.delete(key);
+  }
+  return resolved;
 }
 
 async function playActiveTrackAudio() {
@@ -1566,7 +1666,7 @@ async function playActiveTrackAudio() {
   const reqId = ++state.playbackRequestId;
 
   // Resume existing loaded track cleanly
-  if (state.loadedTrackKey === trackKey && audioEngine.el.src) {
+  if (state.loadedTrackKey === trackKey && audioEngine.el.getAttribute("src")) {
     try {
       ensureAudioGraph();
       if (audioEngine.ctx?.state === "suspended") {
@@ -1582,10 +1682,8 @@ async function playActiveTrackAudio() {
     return;
   }
 
-  // Stop previous track while looking up the new 30s preview
+  // Stop previous track cleanly without triggering spurious empty-src errors
   audioEngine.el.pause();
-  audioEngine.el.removeAttribute("src");
-  audioEngine.el.load();
   state.audioStatus = "loading";
   updateDeckStatusText();
 
@@ -1620,11 +1718,13 @@ async function playActiveTrackAudio() {
 }
 
 function handleAudioPlayError(err) {
+  if (err?.name === "AbortError") return;
   if (err?.name === "NotAllowedError") {
     state.audioStatus = "blocked";
     setPlaying(false);
     return;
   }
+  state.loadedTrackKey = null;
   state.audioStatus = "no_preview";
   updateDeckStatusText();
 }
@@ -1662,7 +1762,7 @@ function updateDeckStatusText() {
       dom.deckStatusLabel.textContent = `SPINNING · ${album.code} · 30S PREVIEW`;
       break;
     case "no_preview":
-      dom.deckStatusLabel.textContent = `NO 30S PREVIEW · ${album.code}`;
+      dom.deckStatusLabel.textContent = `NO 30S PREVIEW · USE SPOTIFY ↗`;
       break;
     default:
       dom.deckStatusLabel.textContent = `SPINNING · ${album.code}`;
@@ -1707,6 +1807,7 @@ function setPlaying(playing, silentIfUnloaded = false) {
 }
 
 function togglePlayPause() {
+  unlockAudioOnGesture();
   if (state.activeIndex < 0) {
     if (state.albums.length) handleSpineSelect(0);
     return;
@@ -1715,6 +1816,7 @@ function togglePlayPause() {
 }
 
 function stepTrack(delta) {
+  unlockAudioOnGesture();
   if (!state.albums.length) return;
   if (state.activeIndex < 0) {
     handleSpineSelect(0);
@@ -1738,6 +1840,7 @@ function stepTrack(delta) {
 }
 
 function stepShelf(delta) {
+  unlockAudioOnGesture();
   if (!state.albums.length) return;
   const nextIdx =
     state.activeIndex < 0
@@ -1791,10 +1894,13 @@ function startWaveformLoop() {
       audioEngine.analyser &&
       !audioEngine.el.paused;
 
+    const audioDur = Number.isFinite(audioEngine.el.duration) && audioEngine.el.duration > 0
+      ? audioEngine.el.duration
+      : 30;
+    const audioCur = audioEngine.el.currentTime || 0;
+
     if (hasLiveAudio) {
-      const cur = audioEngine.el.currentTime || 0;
-      const dur = Number.isFinite(audioEngine.el.duration) ? audioEngine.el.duration : 30;
-      dom.waveformTimeLabel.textContent = `${formatTime(cur)} / ${formatTime(dur)}`;
+      dom.waveformTimeLabel.textContent = `${formatTime(audioCur)} / ${formatTime(audioDur)}`;
     } else if (state.isPlaying) {
       state.waveformPhase += dt * 4.2;
       state.elapsedSeconds += dt;
@@ -1827,7 +1933,6 @@ function startWaveformLoop() {
 
       for (let i = 0; i < barCount; i++) {
         const x = i * step + step * 0.5;
-        // Mirror / distribute low-to-high frequencies cleanly across the bar span
         const freqIdx = Math.min(
           audioEngine.freqData.length - 1,
           Math.floor((i / barCount) * (audioEngine.freqData.length * 0.72))
@@ -1840,7 +1945,7 @@ function startWaveformLoop() {
         const freqNorm = audioEngine.freqData[freqIdx] / 255;
         const timeNorm = Math.abs(audioEngine.timeData[timeIdx] - 128) / 128;
         const combined = Math.min(1, freqNorm * 0.75 + timeNorm * 0.65);
-        const amp = 3 + combined * (h * 0.42);
+        const amp = 3 + combined * (h * 0.41);
 
         ctx.strokeStyle = accent;
         ctx.lineWidth = 3;
@@ -1850,6 +1955,13 @@ function startWaveformLoop() {
         ctx.lineTo(x, midY + amp);
         ctx.stroke();
       }
+
+      // Subtle progress bar along the bottom edge of the waveform
+      const progress = Math.max(0, Math.min(1, audioCur / audioDur));
+      ctx.fillStyle = accent;
+      ctx.globalAlpha = 0.65;
+      ctx.fillRect(0, h - 3, w * progress, 3);
+      ctx.globalAlpha = 1;
     } else {
       for (let i = 0; i < barCount; i++) {
         const x = i * step + step * 0.5;
@@ -1890,6 +2002,15 @@ function bindEvents() {
   dom.btnNext.addEventListener("click", () => stepTrack(1));
   dom.btnPrevLp.addEventListener("click", () => stepShelf(-1));
   dom.btnNextLp.addEventListener("click", () => stepShelf(1));
+
+  dom.waveformCanvas.addEventListener("click", (e) => {
+    if (!audioEngine.el.getAttribute("src")) return;
+    const dur = audioEngine.el.duration;
+    if (!Number.isFinite(dur) || dur <= 0) return;
+    const rect = dom.waveformCanvas.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    audioEngine.el.currentTime = ratio * dur;
+  });
 
   dom.vinylDisc.addEventListener("click", togglePlayPause);
   dom.vinylDisc.addEventListener("keydown", (e) => {

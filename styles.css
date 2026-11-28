@@ -1581,3 +1581,48 @@ button {
   background: rgba(255, 255, 255, 0.05);
 }
 
+/* Open in Spotify Link & Waveform Seek */
+
+.player-card__top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.player-card__top-row .player-card__eyebrow {
+  margin-bottom: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spotify-link {
+  flex-shrink: 0;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--text-secondary);
+  text-decoration: none;
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.03);
+  transition: color 200ms ease, border-color 200ms ease, background-color 200ms ease;
+}
+
+.spotify-link:hover {
+  color: var(--text-primary);
+  border-color: var(--accent-color);
+  background: var(--accent-soft);
+}
+
+.spotify-link[hidden] {
+  display: none;
+}
+
+#waveformCanvas {
+  cursor: pointer;
+}
+
+
