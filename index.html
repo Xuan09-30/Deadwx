@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DEADWX — Record Shop &amp; Listening Room</title>
+  <meta name="description" content="DEADWX is an editorial vinyl record shop and listening room powered by your Spotify history." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,700;1,9..40,400&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Subtle grain & dynamic ambient tint backdrop -->
+  <div class="ambient-backdrop" aria-hidden="true"></div>
+  <div class="film-grain" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- TOP BAR -->
+    <header class="top-bar">
+      <div class="top-bar__left">
+        <h1 class="brand-logo" aria-label="DEADWX">
+          <span class="brand-logo__mark" aria-hidden="true"></span>
+          <span>DEADWX</span>
+        </h1>
+        <span class="brand-tag">REC. SHOP // 01</span>
+      </div>
+
+      <div class="top-bar__center">
+        <div class="mode-toggle" role="group" aria-label="Collection view mode">
+          <button
+            type="button"
+            class="mode-toggle__btn is-active"
+            data-view="shelf"
+            aria-pressed="true"
+            id="btnViewShelf"
+          >
+            Shelf
+          </button>
+          <span class="mode-toggle__divider" aria-hidden="true">/</span>
+          <button
+            type="button"
+            class="mode-toggle__btn"
+            data-view="pile"
+            aria-pressed="false"
+            id="btnViewPile"
+          >
+            Pile
+          </button>
+        </div>
+      </div>
+
+      <div class="top-bar__right">
+        <div class="status-pill" id="statusPill">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span class="status-text" id="statusText">GUEST CRATE · DEMO</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- MAIN STAGE: TURNTABLE + WAVEFORM + COMPACT PLAYER -->
+    <main class="stage">
+      <section class="turntable-zone" aria-label="Turntable">
+        <div class="turntable-meta-row">
+          <span class="mono-label" id="deckStatusLabel">DECK IDLE · SELECT A SPINE</span>
+          <span class="mono-label" id="deckRpmLabel">33⅓ RPM</span>
+        </div>
+
+        <div class="turntable" id="turntable">
+          <!-- Plinth surface details -->
+          <div class="turntable__corner-screws" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+          </div>
+
+          <!-- Left deck controls -->
+          <div class="turntable__deck-controls" aria-hidden="true">
+            <div class="strobe-dot" id="strobeDot"></div>
+            <span class="deck-micro-text">QUARTZ</span>
+          </div>
+
+          <!-- Platter & Spinning Vinyl Record -->
+          <div class="platter-well">
+            <div class="platter-ring">
+              <div class="vinyl-disc" id="vinylDisc" role="button" tabindex="0" aria-label="Toggle playback on active record">
+                <div class="vinyl-disc__grooves"></div>
+                <div class="vinyl-disc__sheen"></div>
+                <div class="vinyl-label" id="vinylLabel">
+                  <img class="vinyl-label__art" id="vinylLabelArt" alt="" />
+                  <div class="vinyl-label__overlay">
+                    <span class="vinyl-label__code" id="vinylLabelCode">DWX-00</span>
+                    <span class="vinyl-label__title" id="vinylLabelTitle">DEADWX</span>
+                  </div>
+                  <div class="vinyl-spindle"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tonearm Assembly -->
+          <div class="tonearm-assembly" id="tonearmAssembly" aria-hidden="true">
+            <div class="tonearm-base">
+              <div class="tonearm-pivot"></div>
+            </div>
+            <div class="tonearm-arm" id="tonearmArm">
+              <div class="tonearm-counterweight"></div>
+              <div class="tonearm-tube"></div>
+              <div class="tonearm-headshell">
+                <div class="tonearm-cartridge"></div>
+              </div>
+            </div>
+            <div class="tonearm-rest"></div>
+          </div>
+        </div>
+
+        <!-- Waveform Canvas -->
+        <div class="waveform-wrap">
+          <canvas id="waveformCanvas" width="920" height="96" aria-label="Audio waveform visualizer"></canvas>
+          <div class="waveform-caption">
+            <span class="mono-label" id="activeTrackLine">NO RECORD LOADED</span>
+            <span class="mono-label" id="waveformTimeLabel">00:00</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- BOTTOM-RIGHT COMPACT PLAYER CARD -->
+      <aside class="player-card" id="playerCard" aria-label="Now playing controls">
+        <div class="player-card__cover-wrap">
+          <img
+            id="playerCover"
+            class="player-card__cover"
+            alt="Album cover"
+          />
+          <div class="player-card__cover-empty" id="playerCoverEmpty" aria-hidden="true">
+            <span></span>
+          </div>
+        </div>
+
+        <div class="player-card__info">
+          <div class="player-card__eyebrow mono-label" id="playerEyebrow">NOW SPINNING</div>
+          <h2 class="player-card__title" id="playerTitle">Select a record</h2>
+          <p class="player-card__artist" id="playerArtist">Browse the crate below</p>
+        </div>
+
+        <div class="player-card__controls">
+          <button
+            type="button"
+            class="ctrl-btn"
+            id="btnPrev"
+            aria-label="Previous album"
+            title="Previous album"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="19 20 9 12 19 4 19 20"></polygon>
+              <line x1="5" y1="19" x2="5" y2="5"></line>
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            class="ctrl-btn ctrl-btn--primary"
+            id="btnPlayPause"
+            aria-label="Play or pause"
+            title="Play / Pause"
+          >
+            <svg class="icon-play" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+              <polygon points="7 4 20 12 7 20 7 4"></polygon>
+            </svg>
+            <svg class="icon-pause" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+              <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+              <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            class="ctrl-btn"
+            id="btnNext"
+            aria-label="Next album"
+            title="Next album"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="5 4 15 12 5 20 5 4"></polygon>
+              <line x1="19" y1="5" x2="19" y2="19"></line>
+            </svg>
+          </button>
+        </div>
+      </aside>
+    </main>
+
+    <!-- BOTTOM THIRD: VINYL SHELF / PILE -->
+    <section class="collection-dock" aria-label="Vinyl record collection">
+      <div class="collection-dock__header">
+        <span class="mono-label" id="collectionCountLabel">14 PRESSINGS IN CRATE</span>
+        <span class="mono-label collection-dock__hint">CLICK A SPINE TO SPIN</span>
+      </div>
+
+      <div class="shelf-viewport" id="shelfViewport">
+        <div class="record-shelf" id="recordShelf" role="list"></div>
+        <div class="shelf-ledge" aria-hidden="true"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Floating flying record layer for spine-to-turntable animation -->
+  <div class="flying-layer" id="flyingLayer" aria-hidden="true"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
