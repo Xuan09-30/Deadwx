@@ -1239,4 +1239,328 @@ button {
     height: 104px;
     margin-left: -32px;
   }
+
+  .collection-dock__hint {
+    display: none;
+  }
+
+  .status-action {
+    font-size: 9px;
+    padding: 2px 5px;
+  }
 }
+
+/* ==========================================================================
+   Stage 2 Additions: Auth Pill Action, Error Banner, Track Strip & Range Switch
+   ========================================================================== */
+
+.status-action {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 3px;
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.05);
+  transition: background-color 200ms ease, border-color 200ms ease;
+}
+
+.status-action:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: var(--border-strong);
+}
+
+.turntable-meta-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.micro-nav-btn {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  padding: 2px 6px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  transition: color 200ms ease, border-color 200ms ease, background-color 200ms ease;
+}
+
+.micro-nav-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+/* Track Strip on Loaded Vinyl */
+
+.track-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 4px 2px 2px;
+  scrollbar-width: none;
+}
+
+.track-strip[hidden] {
+  display: none;
+}
+
+.track-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.track-chip {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 170px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.02);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-secondary);
+  transition: border-color 220ms ease, color 220ms ease, background-color 220ms ease;
+}
+
+.track-chip:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.track-chip.is-active {
+  color: var(--text-primary);
+  border-color: var(--accent-color);
+  background: var(--accent-soft);
+}
+
+.track-chip__num {
+  color: var(--text-muted);
+}
+
+.track-chip.is-active .track-chip__num {
+  color: var(--accent-color);
+}
+
+.track-chip__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.track-chip__played-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent-color);
+  flex-shrink: 0;
+  opacity: 0.75;
+}
+
+/* Time-Range Switch */
+
+.time-range-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.time-range-switch[hidden] {
+  display: none;
+}
+
+.range-btn {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 3px 7px;
+  border-radius: 999px;
+  color: var(--text-muted);
+  transition: color 220ms ease, background-color 220ms ease;
+}
+
+.range-btn:hover {
+  color: var(--text-primary);
+}
+
+.range-btn.is-active {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.range-sep {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+/* Friendly API Error Banner */
+
+.error-banner {
+  position: fixed;
+  top: calc(var(--topbar-height) + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  max-width: min(560px, 92vw);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: rgba(34, 18, 18, 0.94);
+  border: 1px solid rgba(224, 96, 86, 0.45);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(12px);
+}
+
+.error-banner[hidden] {
+  display: none;
+}
+
+.error-banner__msg {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: #f6dcd9;
+}
+
+.error-banner__close {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: rgba(246, 220, 217, 0.72);
+  padding: 4px 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(246, 220, 217, 0.22);
+}
+
+.error-banner__close:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* Connect Spotify Screen */
+
+.auth-overlay {
+  position: fixed;
+  inset: var(--topbar-height) 0 0 0;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(10, 10, 12, 0.84);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.auth-overlay[hidden] {
+  display: none;
+}
+
+.auth-card {
+  width: min(460px, 100%);
+  padding: 28px 26px;
+  border-radius: 12px;
+  background: linear-gradient(160deg, #18181b 0%, #111113 100%);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.75);
+}
+
+.auth-card__eyebrow {
+  color: var(--accent-color);
+  margin-bottom: 10px;
+}
+
+.auth-card__title {
+  margin: 0 0 10px;
+  font-size: 24px;
+  line-height: 1.18;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.auth-card__desc {
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.auth-card__scopes {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle);
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  margin-bottom: 18px;
+}
+
+.auth-card__error {
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: rgba(224, 96, 86, 0.14);
+  border: 1px solid rgba(224, 96, 86, 0.4);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #f6dcd9;
+}
+
+.auth-card__error[hidden] {
+  display: none;
+}
+
+.auth-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.btn-spotify {
+  padding: 11px 18px;
+  border-radius: 999px;
+  background: var(--text-primary);
+  color: #0e0e10;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  transition: transform 200ms var(--ease-out-expo), background-color 200ms ease;
+}
+
+.btn-spotify:hover {
+  background: #ffffff;
+  transform: translateY(-1px);
+}
+
+.btn-ghost {
+  padding: 11px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  font-size: 13px;
+  transition: color 200ms ease, border-color 200ms ease, background-color 200ms ease;
+}
+
+.btn-ghost:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.05);
+}
+

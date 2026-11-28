@@ -23,7 +23,7 @@
           <span class="brand-logo__mark" aria-hidden="true"></span>
           <span>DEADWX</span>
         </h1>
-        <span class="brand-tag">REC. SHOP // 01</span>
+        <span class="brand-tag">REC. SHOP // 02</span>
       </div>
 
       <div class="top-bar__center">
@@ -53,17 +53,37 @@
       <div class="top-bar__right">
         <div class="status-pill" id="statusPill">
           <span class="status-dot" aria-hidden="true"></span>
-          <span class="status-text" id="statusText">GUEST CRATE · DEMO</span>
+          <span class="status-text" id="statusText">NOT CONNECTED</span>
+          <button
+            type="button"
+            class="status-action"
+            id="btnAuthAction"
+            title="Connect or disconnect Spotify"
+          >
+            CONNECT
+          </button>
         </div>
       </div>
     </header>
 
     <!-- MAIN STAGE: TURNTABLE + WAVEFORM + COMPACT PLAYER -->
     <main class="stage">
+      <!-- Friendly API Error Banner -->
+      <div class="error-banner" id="errorBanner" role="alert" hidden>
+        <span class="error-banner__msg" id="errorBannerMsg"></span>
+        <button type="button" class="error-banner__close" id="btnDismissError" aria-label="Dismiss error">
+          DISMISS
+        </button>
+      </div>
+
       <section class="turntable-zone" aria-label="Turntable">
         <div class="turntable-meta-row">
           <span class="mono-label" id="deckStatusLabel">DECK IDLE · SELECT A SPINE</span>
-          <span class="mono-label" id="deckRpmLabel">33⅓ RPM</span>
+          <div class="turntable-meta-actions">
+            <button type="button" class="micro-nav-btn" id="btnPrevLp" title="Previous vinyl on shelf">‹ LP</button>
+            <span class="mono-label" id="deckRpmLabel">33⅓ RPM</span>
+            <button type="button" class="micro-nav-btn" id="btnNextLp" title="Next vinyl on shelf">LP ›</button>
+          </div>
         </div>
 
         <div class="turntable" id="turntable">
@@ -112,13 +132,14 @@
           </div>
         </div>
 
-        <!-- Waveform Canvas -->
+        <!-- Waveform Canvas & Active Vinyl Track Strip -->
         <div class="waveform-wrap">
           <canvas id="waveformCanvas" width="920" height="96" aria-label="Audio waveform visualizer"></canvas>
           <div class="waveform-caption">
             <span class="mono-label" id="activeTrackLine">NO RECORD LOADED</span>
             <span class="mono-label" id="waveformTimeLabel">00:00</span>
           </div>
+          <div class="track-strip" id="trackStrip" aria-label="Tracks on loaded vinyl" hidden></div>
         </div>
       </section>
 
@@ -146,8 +167,8 @@
             type="button"
             class="ctrl-btn"
             id="btnPrev"
-            aria-label="Previous album"
-            title="Previous album"
+            aria-label="Previous track"
+            title="Previous track (holds to step LP)"
           >
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polygon points="19 20 9 12 19 4 19 20"></polygon>
@@ -175,8 +196,8 @@
             type="button"
             class="ctrl-btn"
             id="btnNext"
-            aria-label="Next album"
-            title="Next album"
+            aria-label="Next track"
+            title="Next track"
           >
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polygon points="5 4 15 12 5 20 5 4"></polygon>
@@ -191,7 +212,16 @@
     <section class="collection-dock" aria-label="Vinyl record collection">
       <div class="collection-dock__header">
         <span class="mono-label" id="collectionCountLabel">14 PRESSINGS IN CRATE</span>
-        <span class="mono-label collection-dock__hint">CLICK A SPINE TO SPIN</span>
+
+        <div class="time-range-switch" id="timeRangeSwitch" role="group" aria-label="Spotify listening range" hidden>
+          <button type="button" class="range-btn" data-range="short_term" aria-pressed="false">4 weeks</button>
+          <span class="range-sep" aria-hidden="true">/</span>
+          <button type="button" class="range-btn is-active" data-range="medium_term" aria-pressed="true">6 months</button>
+          <span class="range-sep" aria-hidden="true">/</span>
+          <button type="button" class="range-btn" data-range="long_term" aria-pressed="false">All time</button>
+        </div>
+
+        <span class="mono-label collection-dock__hint" id="collectionHint">CLICK A SPINE TO SPIN</span>
       </div>
 
       <div class="shelf-viewport" id="shelfViewport">
@@ -199,6 +229,29 @@
         <div class="shelf-ledge" aria-hidden="true"></div>
       </div>
     </section>
+  </div>
+
+  <!-- Connect Spotify Screen (Shown when logged out) -->
+  <div class="auth-overlay" id="authOverlay" role="dialog" aria-modal="true" aria-labelledby="authHeading" hidden>
+    <div class="auth-card">
+      <div class="auth-card__eyebrow mono-label">DEADWX // LISTENING ROOM</div>
+      <h2 class="auth-card__title" id="authHeading">Stock the shelf with your Spotify listening.</h2>
+      <p class="auth-card__desc">
+        Connect your Spotify account to press your top tracks, recently played records, and current spin onto custom vinyl spines.
+      </p>
+      <div class="auth-card__scopes mono-label">
+        SCOPES: user-top-read · user-read-recently-played · user-read-currently-playing
+      </div>
+      <div class="auth-card__error" id="authOverlayError" hidden></div>
+      <div class="auth-card__actions">
+        <button type="button" class="btn-spotify" id="btnConnectSpotify">
+          Connect Spotify
+        </button>
+        <button type="button" class="btn-ghost" id="btnUseDemo">
+          Browse Demo Crate
+        </button>
+      </div>
+    </div>
   </div>
 
   <!-- Floating flying record layer for spine-to-turntable animation -->

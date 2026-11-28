@@ -1,13 +1,40 @@
 /* ==========================================================================
    DEADWX — Vinyl Record Shop & Listening Room
-   Stage 1: Shelf with placeholder albums & spine-to-turntable interaction
+   Stage 2: Spotify PKCE Login, Real Listening Data & Song-by-Song Navigation
    ========================================================================== */
 
-// Configured at the top for Stage 2 (Spotify PKCE OAuth)
-const CLIENT_ID = "YOUR_SPOTIFY_CLIENT_ID";
+const CLIENT_ID = "b2bc47b5021b4ba5affddb7e8e439853";
 const REDIRECT_URI = "http://127.0.0.1:5500/";
+const SPOTIFY_SCOPES = [
+  "user-top-read",
+  "user-read-recently-played",
+  "user-read-currently-playing",
+].join(" ");
 
-/* ---------- Placeholder Crate (Stage 1) ---------- */
+const STORAGE_KEYS = {
+  tokens: "deadwx_spotify_tokens",
+  verifier: "deadwx_pkce_verifier",
+  oauthState: "deadwx_pkce_state",
+};
+
+const SPINE_SWATCHES = [
+  { bg: "#c95b2b", fg: "#140e0b", accent: "#d96b38" },
+  { bg: "#dcd8cf", fg: "#151515", accent: "#b8b2a4" },
+  { bg: "#ba3b2e", fg: "#f7efe4", accent: "#df533f" },
+  { bg: "#252629", fg: "#ebe8e0", accent: "#d67b36" },
+  { bg: "#2f5d62", fg: "#eef2ef", accent: "#4c8b91" },
+  { bg: "#1c3454", fg: "#e7ecf2", accent: "#4874ab" },
+  { bg: "#d6a444", fg: "#17130b", accent: "#e0b04f" },
+  { bg: "#49694f", fg: "#f2f4ef", accent: "#6c9473" },
+  { bg: "#223c63", fg: "#eef2f8", accent: "#4d78b8" },
+  { bg: "#a84420", fg: "#f8ede3", accent: "#cc5c31" },
+  { bg: "#cabfae", fg: "#191815", accent: "#a99e8d" },
+  { bg: "#31363d", fg: "#e4e7ec", accent: "#657180" },
+  { bg: "#b96e26", fg: "#171008", accent: "#d98938" },
+  { bg: "#8a2b3f", fg: "#f7eaed", accent: "#b54259" },
+];
+
+/* ---------- Placeholder Demo Crate (Fallback / Logged-Out Preview) ---------- */
 const PLACEHOLDER_ALBUMS = [
   {
     id: "alb-01",
@@ -19,7 +46,13 @@ const PLACEHOLDER_ALBUMS = [
     accent: "#d96b38",
     style: "rings",
     palette: ["#c95b2b", "#181412", "#ede3d2"],
-    tracks: ["Building Steam with a Grain of Salt", "Midnight in a Perfect World"],
+    tracks: [
+      "Best Foot Forward",
+      "Building Steam with a Grain of Salt",
+      "The Number Song",
+      "Changeling",
+      "Midnight in a Perfect World",
+    ],
   },
   {
     id: "alb-02",
@@ -31,7 +64,7 @@ const PLACEHOLDER_ALBUMS = [
     accent: "#b8b2a4",
     style: "symbol",
     palette: ["#dcd8cf", "#161618", "#8f8b82"],
-    tracks: ["Xtal", "Tha", "Ageispolis"],
+    tracks: ["Xtal", "Tha", "Pulsewidth", "Ageispolis", "Heliosphan"],
   },
   {
     id: "alb-03",
@@ -43,7 +76,7 @@ const PLACEHOLDER_ALBUMS = [
     accent: "#df533f",
     style: "stripes",
     palette: ["#151415", "#ba3b2e", "#e49d35", "#3d8b8c"],
-    tracks: ["15 Step", "Weird Fishes / Arpeggi", "Nude"],
+    tracks: ["15 Step", "Bodysnatchers", "Nude", "Weird Fishes / Arpeggi", "Reckoner"],
   },
   {
     id: "alb-04",
@@ -55,7 +88,7 @@ const PLACEHOLDER_ALBUMS = [
     accent: "#d67b36",
     style: "duotone",
     palette: ["#1e1f22", "#d67b36", "#eae6dc"],
-    tracks: ["Accordion", "Meat Grinder", "All Caps"],
+    tracks: ["Accordion", "Meat Grinder", "Bistro", "Raid", "All Caps"],
   },
   {
     id: "alb-05",
@@ -67,7 +100,7 @@ const PLACEHOLDER_ALBUMS = [
     accent: "#4c8b91",
     style: "grid",
     palette: ["#2f5d62", "#e8ece8", "#172b2d"],
-    tracks: ["1/1", "2/1"],
+    tracks: ["1/1", "2/1", "1/2", "2/2"],
   },
   {
     id: "alb-06",
@@ -79,7 +112,7 @@ const PLACEHOLDER_ALBUMS = [
     accent: "#4874ab",
     style: "vignette",
     palette: ["#122138", "#4874ab", "#e7ecf2"],
-    tracks: ["Mysterons", "Sour Times", "Glory Box"],
+    tracks: ["Mysterons", "Sour Times", "Strangers", "Roads", "Glory Box"],
   },
   {
     id: "alb-07",
@@ -91,7 +124,7 @@ const PLACEHOLDER_ALBUMS = [
     accent: "#e0b04f",
     style: "waves",
     palette: ["#141311", "#d6a444", "#efe7d6"],
-    tracks: ["Movement 1", "Movement 6"],
+    tracks: ["Movement 1", "Movement 2", "Movement 5", "Movement 6"],
   },
   {
     id: "alb-08",
@@ -103,7 +136,7 @@ const PLACEHOLDER_ALBUMS = [
     accent: "#6c9473",
     style: "minimal",
     palette: ["#ecece7", "#49694f", "#181d18"],
-    tracks: ["Nikes", "Ivy", "Self Control"],
+    tracks: ["Nikes", "Ivy", "Pink + White", "Self Control", "White Ferrari"],
   },
   {
     id: "alb-09",
@@ -115,7 +148,7 @@ const PLACEHOLDER_ALBUMS = [
     accent: "#4d78b8",
     style: "split",
     palette: ["#15233a", "#4d78b8", "#f0ede6"],
-    tracks: ["So What", "Blue in Green"],
+    tracks: ["So What", "Freddie Freeloader", "Blue in Green", "All Blues", "Flamenco Sketches"],
   },
   {
     id: "alb-10",
@@ -127,7 +160,7 @@ const PLACEHOLDER_ALBUMS = [
     accent: "#cc5c31",
     style: "sun",
     palette: ["#a84420", "#e6b85c", "#1b120e"],
-    tracks: ["Music Is Math", "Julie and Candy"],
+    tracks: ["Ready Lets Go", "Music Is Math", "Gyroscope", "Julie and Candy"],
   },
   {
     id: "alb-11",
@@ -139,7 +172,7 @@ const PLACEHOLDER_ALBUMS = [
     accent: "#a99e8d",
     style: "rings",
     palette: ["#e8e2d7", "#23211e", "#a99e8d"],
-    tracks: ["Hidden Place", "Pagan Poetry"],
+    tracks: ["Hidden Place", "Cocoon", "It's Not Up to You", "Pagan Poetry"],
   },
   {
     id: "alb-12",
@@ -151,7 +184,7 @@ const PLACEHOLDER_ALBUMS = [
     accent: "#657180",
     style: "vignette",
     palette: ["#16181c", "#4f5863", "#d4d8de"],
-    tracks: ["Archangel", "Etched Headplate"],
+    tracks: ["Archangel", "Near Dark", "Ghost Hardware", "Etched Headplate"],
   },
   {
     id: "alb-13",
@@ -163,7 +196,7 @@ const PLACEHOLDER_ALBUMS = [
     accent: "#d98938",
     style: "stripes",
     palette: ["#1c150f", "#b96e26", "#e4c279"],
-    tracks: ["Chameleon", "Watermelon Man"],
+    tracks: ["Chameleon", "Watermelon Man", "Sly", "Vein Melter"],
   },
   {
     id: "alb-14",
@@ -175,11 +208,11 @@ const PLACEHOLDER_ALBUMS = [
     accent: "#b54259",
     style: "waves",
     palette: ["#3a111b", "#8a2b3f", "#f0b9c4"],
-    tracks: ["Only Shallow", "Sometimes"],
+    tracks: ["Only Shallow", "Loomer", "To Here Knows When", "When You Sleep", "Sometimes"],
   },
 ];
 
-/* ---------- Procedural Cover Art Generator (Stage 1) ---------- */
+/* ---------- Procedural Cover Art Generator (Demo Mode) ---------- */
 function generateSleeveCoverDataUrl(album) {
   const size = 360;
   const canvas = document.createElement("canvas");
@@ -296,34 +329,30 @@ function generateSleeveCoverDataUrl(album) {
     }
   }
 
-  // Subtle editorial catalog stamp
   ctx.fillStyle = "rgba(255,255,255,0.82)";
   ctx.fillRect(22, size - 54, 72, 22);
   ctx.fillStyle = "#111113";
   ctx.font = "600 11px monospace";
   ctx.fillText(album.code, 30, size - 39);
 
-  // Subtle paper grain dots
-  ctx.fillStyle = "rgba(255,255,255,0.035)";
-  for (let i = 0; i < 600; i++) {
-    const gx = (i * 73) % size;
-    const gy = (i * 137) % size;
-    ctx.fillRect(gx, gy, 1.5, 1.5);
-  }
-
   return canvas.toDataURL("image/png");
 }
 
 /* ---------- Application State ---------- */
 const state = {
+  mode: "logged_out", // "logged_out" | "spotify" | "demo"
+  userProfile: null,
+  timeRange: "medium_term", // "short_term" | "medium_term" | "long_term"
   albums: [],
   activeIndex: -1,
+  activeTrackIndex: 0,
   isPlaying: false,
   isAnimatingFlight: false,
   viewMode: "shelf", // "shelf" | "pile"
   waveformPhase: 0,
   elapsedSeconds: 0,
   lastFrameTime: 0,
+  refreshPromise: null,
 };
 
 /* ---------- DOM References ---------- */
@@ -333,6 +362,8 @@ const dom = {
   btnViewShelf: document.getElementById("btnViewShelf"),
   btnViewPile: document.getElementById("btnViewPile"),
   collectionCountLabel: document.getElementById("collectionCountLabel"),
+  timeRangeSwitch: document.getElementById("timeRangeSwitch"),
+  collectionHint: document.getElementById("collectionHint"),
 
   turntable: document.getElementById("turntable"),
   vinylDisc: document.getElementById("vinylDisc"),
@@ -342,6 +373,9 @@ const dom = {
   deckStatusLabel: document.getElementById("deckStatusLabel"),
   activeTrackLine: document.getElementById("activeTrackLine"),
   waveformTimeLabel: document.getElementById("waveformTimeLabel"),
+  trackStrip: document.getElementById("trackStrip"),
+  btnPrevLp: document.getElementById("btnPrevLp"),
+  btnNextLp: document.getElementById("btnNextLp"),
 
   playerCard: document.getElementById("playerCard"),
   playerCover: document.getElementById("playerCover"),
@@ -354,31 +388,545 @@ const dom = {
 
   statusPill: document.getElementById("statusPill"),
   statusText: document.getElementById("statusText"),
+  btnAuthAction: document.getElementById("btnAuthAction"),
+
+  authOverlay: document.getElementById("authOverlay"),
+  authOverlayError: document.getElementById("authOverlayError"),
+  btnConnectSpotify: document.getElementById("btnConnectSpotify"),
+  btnUseDemo: document.getElementById("btnUseDemo"),
+
+  errorBanner: document.getElementById("errorBanner"),
+  errorBannerMsg: document.getElementById("errorBannerMsg"),
+  btnDismissError: document.getElementById("btnDismissError"),
+
   flyingLayer: document.getElementById("flyingLayer"),
   waveformCanvas: document.getElementById("waveformCanvas"),
 };
 
 /* ---------- Initialization ---------- */
-function init() {
+async function init() {
+  bindEvents();
+  startWaveformLoop();
+
+  // Check if returning from Spotify OAuth redirect
+  const callbackHandled = await handleOAuthCallback();
+  if (callbackHandled === "error") {
+    loadDemoCrate(false);
+    showAuthOverlay();
+    return;
+  }
+
+  const tokens = readCachedTokens();
+  if (tokens && (tokens.access_token || tokens.refresh_token)) {
+    await connectAndLoadSpotify();
+  } else {
+    loadDemoCrate(false);
+    showAuthOverlay();
+  }
+}
+
+/* ==========================================================================
+   Spotify PKCE Authentication & Token Management
+   ========================================================================== */
+
+function generateRandomString(length) {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => chars[b % chars.length]).join("");
+}
+
+async function createCodeChallenge(verifier) {
+  const data = new TextEncoder().encode(verifier);
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  return btoa(String.fromCharCode(...new Uint8Array(digest)))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+function readCachedTokens() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.tokens);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveTokens(tokenPayload) {
+  const existing = readCachedTokens() || {};
+  const expiresIn = Number(tokenPayload.expires_in) || 3600;
+  const cached = {
+    access_token: tokenPayload.access_token,
+    refresh_token: tokenPayload.refresh_token || existing.refresh_token || null,
+    expires_at: Date.now() + expiresIn * 1000,
+  };
+  localStorage.setItem(STORAGE_KEYS.tokens, JSON.stringify(cached));
+  return cached;
+}
+
+function clearTokens() {
+  localStorage.removeItem(STORAGE_KEYS.tokens);
+  localStorage.removeItem(STORAGE_KEYS.verifier);
+  localStorage.removeItem(STORAGE_KEYS.oauthState);
+}
+
+async function startSpotifyLogin() {
+  hideAuthError();
+  hideErrorBanner();
+
+  const verifier = generateRandomString(64);
+  const challenge = await createCodeChallenge(verifier);
+  const oauthState = generateRandomString(24);
+
+  localStorage.setItem(STORAGE_KEYS.verifier, verifier);
+  localStorage.setItem(STORAGE_KEYS.oauthState, oauthState);
+
+  const params = new URLSearchParams({
+    response_type: "code",
+    client_id: CLIENT_ID,
+    scope: SPOTIFY_SCOPES,
+    redirect_uri: REDIRECT_URI,
+    state: oauthState,
+    code_challenge_method: "S256",
+    code_challenge: challenge,
+  });
+
+  window.location.assign(`https://accounts.spotify.com/authorize?${params.toString()}`);
+}
+
+async function handleOAuthCallback() {
+  const params = new URLSearchParams(window.location.search);
+  const error = params.get("error");
+  const code = params.get("code");
+  const returnedState = params.get("state");
+
+  if (!error && !code) return "none";
+
+  // Clean URL query params immediately
+  window.history.replaceState({}, document.title, window.location.pathname);
+
+  if (error) {
+    showAuthError(
+      error === "access_denied"
+        ? "Spotify authorization was cancelled. Connect again whenever you're ready."
+        : `Spotify login error: ${error}`
+    );
+    return "error";
+  }
+
+  const expectedState = localStorage.getItem(STORAGE_KEYS.oauthState);
+  const verifier = localStorage.getItem(STORAGE_KEYS.verifier);
+
+  if (!verifier || (expectedState && returnedState !== expectedState)) {
+    clearTokens();
+    showAuthError("Login session expired or did not match. Please click Connect Spotify again.");
+    return "error";
+  }
+
+  try {
+    const body = new URLSearchParams({
+      client_id: CLIENT_ID,
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: REDIRECT_URI,
+      code_verifier: verifier,
+    });
+
+    const res = await fetch("https://accounts.spotify.com/api/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: body.toString(),
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error_description || data.error || "Could not exchange Spotify authorization code.");
+    }
+
+    saveTokens(data);
+    localStorage.removeItem(STORAGE_KEYS.verifier);
+    localStorage.removeItem(STORAGE_KEYS.oauthState);
+    return "ok";
+  } catch (err) {
+    clearTokens();
+    showAuthError(err.message || "Failed to complete Spotify login.");
+    return "error";
+  }
+}
+
+async function refreshAccessToken(refreshToken) {
+  if (!refreshToken) throw new Error("Session expired. Please reconnect Spotify.");
+
+  if (!state.refreshPromise) {
+    state.refreshPromise = (async () => {
+      const body = new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+        client_id: CLIENT_ID,
+      });
+
+      const res = await fetch("https://accounts.spotify.com/api/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: body.toString(),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        clearTokens();
+        throw new Error(data.error_description || "Spotify session expired. Please reconnect.");
+      }
+
+      return saveTokens(data);
+    })().finally(() => {
+      state.refreshPromise = null;
+    });
+  }
+
+  return state.refreshPromise;
+}
+
+async function getValidAccessToken(forceRefresh = false) {
+  let tokens = readCachedTokens();
+  if (!tokens) return null;
+
+  const isExpiring = !tokens.expires_at || Date.now() >= tokens.expires_at - 60_000;
+  if (forceRefresh || isExpiring || !tokens.access_token) {
+    tokens = await refreshAccessToken(tokens.refresh_token);
+  }
+  return tokens.access_token;
+}
+
+async function spotifyFetch(endpoint, allowRetry = true) {
+  const token = await getValidAccessToken(false);
+  if (!token) {
+    throw new Error("NOT_AUTHENTICATED");
+  }
+
+  const res = await fetch(`https://api.spotify.com${endpoint}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  if (res.status === 204) return null;
+
+  if (res.status === 401 && allowRetry) {
+    await getValidAccessToken(true);
+    return spotifyFetch(endpoint, false);
+  }
+
+  if (!res.ok) {
+    let detail = "";
+    try {
+      const errJson = await res.json();
+      detail = errJson?.error?.message || "";
+    } catch {
+      detail = "";
+    }
+
+    if (res.status === 401) {
+      clearTokens();
+      throw new Error("Spotify session expired. Please reconnect your account.");
+    }
+    if (res.status === 403) {
+      throw new Error(
+        "Spotify returned 403 Forbidden. In Spotify Developer Dashboard (Development Mode), make sure your Spotify account email is added under Settings -> User Management."
+      );
+    }
+    if (res.status === 429) {
+      throw new Error("Spotify rate limit reached. Please wait a few seconds and try again.");
+    }
+    throw new Error(detail || `Spotify API error (${res.status}). Please try again.`);
+  }
+
+  return res.json();
+}
+
+/* ==========================================================================
+   Spotify Data Fetching & Album Grouping
+   ========================================================================== */
+
+async function connectAndLoadSpotify() {
+  hideAuthOverlay();
+  hideErrorBanner();
+  dom.statusText.textContent = "SYNCING SPOTIFY...";
+  dom.btnAuthAction.textContent = "DISCONNECT";
+  dom.collectionCountLabel.textContent = "PRESSING YOUR CRATE...";
+
+  try {
+    const [profile, topTracksRes, recentRes, currentRes] = await Promise.all([
+      spotifyFetch("/v1/me"),
+      spotifyFetch(`/v1/me/top/tracks?limit=50&time_range=${state.timeRange}`),
+      spotifyFetch("/v1/me/player/recently-played?limit=50"),
+      spotifyFetch("/v1/me/player/currently-playing").catch(() => null),
+    ]);
+
+    state.mode = "spotify";
+    state.userProfile = profile;
+
+    const displayName = profile?.display_name || profile?.id || "SPOTIFY USER";
+    dom.statusText.textContent = displayName.toUpperCase();
+    dom.btnAuthAction.textContent = "DISCONNECT";
+    dom.timeRangeSwitch.hidden = false;
+
+    const groupedAlbums = groupTracksIntoAlbums(
+      topTracksRes?.items || [],
+      recentRes?.items || [],
+      currentRes
+    );
+
+    if (!groupedAlbums.length) {
+      showErrorBanner("No listening history returned for this time range yet. Try switching to 6 months or All time.");
+      state.albums = [];
+      renderCollection();
+      return;
+    }
+
+    state.albums = groupedAlbums;
+    state.activeIndex = -1;
+    state.activeTrackIndex = 0;
+    renderCollection();
+
+    // Auto-load currently playing album onto the turntable if user is listening now
+    if (currentRes && currentRes.item && currentRes.item.album) {
+      const currentAlbId = currentRes.item.album.id;
+      const currentTrackId = currentRes.item.id;
+      const albIdx = state.albums.findIndex((a) => a.spotifyId === currentAlbId);
+      if (albIdx >= 0) {
+        const trackIdx = Math.max(
+          0,
+          state.albums[albIdx].tracks.findIndex((t) => t.id === currentTrackId)
+        );
+        loadAlbumOntoTurntable(albIdx, trackIdx, null, currentRes.is_playing !== false);
+      }
+    }
+  } catch (err) {
+    if (err.message === "NOT_AUTHENTICATED" || err.message.includes("reconnect")) {
+      logoutToConnectScreen(err.message === "NOT_AUTHENTICATED" ? "" : err.message);
+      return;
+    }
+    showErrorBanner(err.message || "Could not load your Spotify listening data.");
+    if (!state.albums.length) {
+      loadDemoCrate(false);
+    }
+  }
+}
+
+async function switchTimeRange(newRange) {
+  if (state.mode !== "spotify" || state.timeRange === newRange) return;
+  state.timeRange = newRange;
+  syncTimeRangeUI();
+
+  dom.collectionCountLabel.textContent = "UPDATING CRATE...";
+  hideErrorBanner();
+
+  try {
+    const [topTracksRes, recentRes, currentRes] = await Promise.all([
+      spotifyFetch(`/v1/me/top/tracks?limit=50&time_range=${state.timeRange}`),
+      spotifyFetch("/v1/me/player/recently-played?limit=50"),
+      spotifyFetch("/v1/me/player/currently-playing").catch(() => null),
+    ]);
+
+    const prevAlbumId = state.albums[state.activeIndex]?.spotifyId;
+    const grouped = groupTracksIntoAlbums(
+      topTracksRes?.items || [],
+      recentRes?.items || [],
+      currentRes
+    );
+
+    if (!grouped.length) {
+      showErrorBanner("No albums found in this time range.");
+      return;
+    }
+
+    state.albums = grouped;
+    const keptIdx = prevAlbumId ? state.albums.findIndex((a) => a.spotifyId === prevAlbumId) : -1;
+    state.activeIndex = keptIdx;
+    renderCollection();
+  } catch (err) {
+    showErrorBanner(err.message || "Failed to switch Spotify time range.");
+  }
+}
+
+function groupTracksIntoAlbums(topTracks, recentItems, currentPlayback) {
+  const albumMap = new Map();
+
+  function upsertTrack(rawTrack, source) {
+    if (!rawTrack || !rawTrack.album || !rawTrack.album.id) return;
+    const alb = rawTrack.album;
+    const albId = alb.id;
+
+    if (!albumMap.has(albId)) {
+      const idx = albumMap.size;
+      const swatch = getDeterministicSwatch(albId, idx);
+      const coverUrl =
+        alb.images?.[0]?.url ||
+        alb.images?.[1]?.url ||
+        alb.images?.[2]?.url ||
+        "";
+
+      albumMap.set(albId, {
+        id: `sp-${albId}`,
+        spotifyId: albId,
+        code: `DWX-${String(idx + 1).padStart(2, "0")}`,
+        album: alb.name,
+        artist: (alb.artists || []).map((a) => a.name).join(", ") || "Unknown Artist",
+        coverUrl,
+        totalTracks: alb.total_tracks || 1,
+        releaseDate: alb.release_date || "",
+        spineBg: swatch.bg,
+        spineFg: swatch.fg,
+        accent: swatch.accent,
+        spineWidth: 35 + ((idx * 7) % 10),
+        spineHeight: 158 + ((idx * 13) % 34),
+        pileTilt: ((idx % 5) - 2) * 2.6,
+        pileY: ((idx * 5) % 9) - 4,
+        tracks: [],
+        trackIds: new Set(),
+        fullTracksLoaded: false,
+      });
+    }
+
+    const entry = albumMap.get(albId);
+    if (!entry.trackIds.has(rawTrack.id)) {
+      entry.trackIds.add(rawTrack.id);
+      entry.tracks.push({
+        id: rawTrack.id,
+        name: rawTrack.name,
+        artist: (rawTrack.artists || []).map((a) => a.name).join(", ") || entry.artist,
+        durationMs: rawTrack.duration_ms || 0,
+        trackNumber: rawTrack.track_number || entry.tracks.length + 1,
+        played: true,
+        source,
+      });
+    }
+  }
+
+  // Put currently playing track first so it sits at the front of the shelf
+  if (currentPlayback && currentPlayback.item) {
+    upsertTrack(currentPlayback.item, "currently-playing");
+  }
+
+  // Group top tracks for the selected time range
+  topTracks.forEach((track) => upsertTrack(track, "top"));
+
+  // Merge recently played tracks
+  recentItems.forEach((item) => {
+    if (item && item.track) upsertTrack(item.track, "recent");
+  });
+
+  // Sort tracks inside each album by trackNumber while cleaning helper Set
+  return Array.from(albumMap.values()).map((entry, idx) => {
+    entry.code = `DWX-${String(idx + 1).padStart(2, "0")}`;
+    entry.tracks.sort((a, b) => a.trackNumber - b.trackNumber);
+    delete entry.trackIds;
+    return entry;
+  });
+}
+
+async function hydrateAlbumTracks(album) {
+  if (!album || !album.spotifyId || album.fullTracksLoaded || state.mode !== "spotify") return;
+  if (album.totalTracks <= album.tracks.length) {
+    album.fullTracksLoaded = true;
+    return;
+  }
+
+  try {
+    const res = await spotifyFetch(`/v1/albums/${album.spotifyId}/tracks?limit=50`);
+    const items = res?.items || [];
+    if (!items.length) {
+      album.fullTracksLoaded = true;
+      return;
+    }
+
+    const playedIds = new Set(album.tracks.map((t) => t.id));
+    const currentTrackId = album.tracks[state.activeTrackIndex]?.id;
+
+    album.tracks = items.map((t) => ({
+      id: t.id,
+      name: t.name,
+      artist: (t.artists || []).map((a) => a.name).join(", ") || album.artist,
+      durationMs: t.duration_ms || 0,
+      trackNumber: t.track_number || 1,
+      played: playedIds.has(t.id),
+      source: playedIds.has(t.id) ? "played" : "album",
+    }));
+    album.fullTracksLoaded = true;
+
+    // Keep the exact song selected if this album is still on the turntable
+    if (state.albums[state.activeIndex]?.id === album.id) {
+      const updatedIdx = currentTrackId
+        ? album.tracks.findIndex((t) => t.id === currentTrackId)
+        : 0;
+      state.activeTrackIndex = updatedIdx >= 0 ? updatedIdx : 0;
+      updateActiveTrackUI(album);
+    }
+  } catch {
+    // Non-blocking: keep the played tracks if album tracklist lookup fails
+    album.fullTracksLoaded = true;
+  }
+}
+
+function getDeterministicSwatch(seedStr, fallbackIdx) {
+  let hash = 0;
+  for (let i = 0; i < seedStr.length; i++) {
+    hash = (hash * 31 + seedStr.charCodeAt(i)) >>> 0;
+  }
+  return SPINE_SWATCHES[(hash + fallbackIdx) % SPINE_SWATCHES.length];
+}
+
+/* ---------- Demo Crate Loader ---------- */
+function loadDemoCrate(showStatusDemo = true) {
+  state.mode = "demo";
+  state.userProfile = null;
   state.albums = PLACEHOLDER_ALBUMS.map((alb, idx) => ({
     ...alb,
     coverUrl: generateSleeveCoverDataUrl(alb),
-    // Subtle organic vinyl sleeve dimensions
+    tracks: alb.tracks.map((name, tIdx) => ({
+      id: `${alb.id}-t${tIdx + 1}`,
+      name,
+      artist: alb.artist,
+      durationMs: 210000,
+      trackNumber: tIdx + 1,
+      played: true,
+    })),
+    fullTracksLoaded: true,
     spineWidth: 35 + ((idx * 7) % 10),
     spineHeight: 158 + ((idx * 13) % 34),
     pileTilt: ((idx % 5) - 2) * 2.6,
     pileY: ((idx * 5) % 9) - 4,
   }));
 
+  state.activeIndex = -1;
+  state.activeTrackIndex = 0;
+  dom.timeRangeSwitch.hidden = true;
+  dom.statusText.textContent = showStatusDemo ? "GUEST CRATE · DEMO" : "NOT CONNECTED";
+  dom.btnAuthAction.textContent = "CONNECT";
   renderCollection();
-  bindEvents();
-  startWaveformLoop();
 }
 
-/* ---------- Render Shelf / Pile ---------- */
+function logoutToConnectScreen(errorMessage = "") {
+  clearTokens();
+  setPlaying(false, true);
+  loadDemoCrate(false);
+  if (errorMessage) {
+    showAuthError(errorMessage);
+  } else {
+    hideAuthError();
+  }
+  showAuthOverlay();
+}
+
+/* ==========================================================================
+   Shelf & Pile Rendering + Turntable Interaction
+   ========================================================================== */
+
 function renderCollection() {
   dom.recordShelf.innerHTML = "";
-  dom.collectionCountLabel.textContent = `${state.albums.length} PRESSINGS IN CRATE`;
+  const count = state.albums.length;
+  const labelSuffix = state.mode === "spotify" ? "SPOTIFY PRESSINGS" : "PRESSINGS IN CRATE";
+  dom.collectionCountLabel.textContent = `${count} ${labelSuffix}`;
 
   state.albums.forEach((album, index) => {
     const btn = document.createElement("button");
@@ -422,7 +970,6 @@ function syncActiveSpineStyles() {
   });
 }
 
-/* ---------- View Mode Toggle: Shelf / Pile ---------- */
 function setViewMode(mode) {
   if (state.viewMode === mode) return;
   state.viewMode = mode;
@@ -437,18 +984,32 @@ function setViewMode(mode) {
   dom.btnViewPile.setAttribute("aria-pressed", String(isPile));
 }
 
-/* ---------- Spine Click -> Slide Out -> Land on Turntable -> Spin ---------- */
+function syncTimeRangeUI() {
+  const buttons = dom.timeRangeSwitch.querySelectorAll(".range-btn");
+  buttons.forEach((btn) => {
+    const active = btn.dataset.range === state.timeRange;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+}
+
 function handleSpineSelect(index, spineEl) {
   if (index < 0 || index >= state.albums.length) return;
 
-  // Clicking the already loaded record toggles play/pause
   if (index === state.activeIndex && !state.isAnimatingFlight) {
     togglePlayPause();
     return;
   }
 
+  loadAlbumOntoTurntable(index, 0, spineEl, true);
+}
+
+function loadAlbumOntoTurntable(index, trackIndex = 0, spineEl = null, shouldPlay = true) {
   const album = state.albums[index];
+  if (!album) return;
+
   state.activeIndex = index;
+  state.activeTrackIndex = Math.max(0, Math.min(trackIndex, Math.max(0, album.tracks.length - 1)));
   state.elapsedSeconds = 0;
 
   const targetSpine =
@@ -463,15 +1024,14 @@ function handleSpineSelect(index, spineEl) {
   }
 
   syncActiveSpineStyles();
-  animateRecordToTurntable(album, targetSpine);
+  animateRecordToTurntable(album, targetSpine, shouldPlay);
+  hydrateAlbumTracks(album);
 }
 
-function animateRecordToTurntable(album, sourceEl) {
-  // Cancel any in-flight animation cleanly
+function animateRecordToTurntable(album, sourceEl, shouldPlay = true) {
   dom.flyingLayer.innerHTML = "";
   state.isAnimatingFlight = true;
 
-  // Retract tonearm briefly while swapping records
   dom.turntable.classList.remove("is-tonearm-engaged", "is-spinning", "is-paused");
   dom.vinylDisc.classList.add("is-hidden-for-flight");
   dom.deckStatusLabel.textContent = "LOADING PRESSING...";
@@ -489,7 +1049,7 @@ function animateRecordToTurntable(album, sourceEl) {
     const srcRect = sourceEl.getBoundingClientRect();
     startCenterX = srcRect.left + srcRect.width / 2;
     startCenterY = srcRect.top + 18;
-    startScale = Math.max(0.22, Math.min(0.45, srcRect.height / targetSize * 0.6));
+    startScale = Math.max(0.22, Math.min(0.45, (srcRect.height / targetSize) * 0.6));
   }
 
   const flyingDisc = document.createElement("div");
@@ -509,7 +1069,6 @@ function animateRecordToTurntable(album, sourceEl) {
   const dx = startCenterX - targetCenterX;
   const dy = startCenterY - targetCenterY;
 
-  // Step 1: Slide up out of the spine, Step 2: Arc smoothly onto the platter
   const anim = flyingDisc.animate(
     [
       {
@@ -533,7 +1092,6 @@ function animateRecordToTurntable(album, sourceEl) {
     }
   );
 
-  // Immediately update metadata on player card for snappy feedback
   updateActiveAlbumUI(album);
 
   anim.onfinish = () => {
@@ -541,7 +1099,7 @@ function animateRecordToTurntable(album, sourceEl) {
     dom.vinylDisc.classList.remove("is-hidden-for-flight");
     dom.vinylDisc.classList.add("is-loaded");
     state.isAnimatingFlight = false;
-    setPlaying(true);
+    setPlaying(shouldPlay);
   };
 }
 
@@ -551,22 +1109,89 @@ function updateActiveAlbumUI(album) {
   dom.vinylLabelTitle.textContent = album.album;
 
   dom.playerCover.src = album.coverUrl;
-  dom.playerTitle.textContent = album.album;
-  dom.playerArtist.textContent = album.artist;
   dom.playerCard.classList.add("has-album");
 
-  const leadTrack = album.tracks?.[0] || album.album;
-  dom.activeTrackLine.textContent = `${album.code} · ${leadTrack}`;
-
-  // Subtle accent preview for Stage 1 (Stage 4 will extract from canvas)
   document.documentElement.style.setProperty("--accent-color", album.accent || "#d97745");
+  updateActiveTrackUI(album);
 }
 
-/* ---------- Playback State & Tonearm ---------- */
-function setPlaying(playing) {
+function updateActiveTrackUI(album) {
+  const tracks = album.tracks || [];
+  const track = tracks[state.activeTrackIndex] || tracks[0];
+  const trackNum = state.activeTrackIndex + 1;
+  const total = Math.max(1, tracks.length);
+
+  dom.playerTitle.textContent = track ? track.name : album.album;
+  dom.playerArtist.textContent = `${album.artist} · ${album.album}`;
+  dom.activeTrackLine.textContent = track
+    ? `${album.code} · ${String(trackNum).padStart(2, "0")}/${String(total).padStart(2, "0")} · ${track.name}`
+    : `${album.code} · ${album.album}`;
+
+  dom.playerEyebrow.textContent = `${state.isPlaying ? "NOW SPINNING" : "CUED ON DECK"} · ${trackNum}/${total}`;
+  renderTrackStrip(album);
+}
+
+function renderTrackStrip(album) {
+  const tracks = album.tracks || [];
+  if (!tracks.length) {
+    dom.trackStrip.hidden = true;
+    dom.trackStrip.innerHTML = "";
+    return;
+  }
+
+  dom.trackStrip.hidden = false;
+  dom.trackStrip.innerHTML = "";
+
+  tracks.forEach((t, idx) => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "track-chip";
+    if (idx === state.activeTrackIndex) chip.classList.add("is-active");
+    chip.title = t.played ? `${t.name} (from your listening history)` : t.name;
+
+    chip.innerHTML = `
+      <span class="track-chip__num">${String(idx + 1).padStart(2, "0")}</span>
+      <span class="track-chip__name">${escapeHtml(t.name)}</span>
+      ${t.played ? '<span class="track-chip__played-dot" aria-hidden="true"></span>' : ""}
+    `;
+
+    chip.addEventListener("click", () => selectTrackOnActiveAlbum(idx));
+    dom.trackStrip.appendChild(chip);
+  });
+
+  const activeChip = dom.trackStrip.querySelector(".track-chip.is-active");
+  if (activeChip) {
+    activeChip.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+  }
+}
+
+function selectTrackOnActiveAlbum(trackIdx) {
+  const album = state.albums[state.activeIndex];
+  if (!album || !album.tracks.length) return;
+  if (trackIdx < 0 || trackIdx >= album.tracks.length) return;
+
+  state.activeTrackIndex = trackIdx;
+  state.elapsedSeconds = 0;
+  dom.waveformTimeLabel.textContent = "00:00";
+
+  // Subtle tonearm cue hop when moving between songs on the same vinyl
+  if (state.isPlaying) {
+    dom.turntable.classList.remove("is-tonearm-engaged");
+    setTimeout(() => {
+      if (state.isPlaying) dom.turntable.classList.add("is-tonearm-engaged");
+    }, 170);
+  }
+
+  updateActiveTrackUI(album);
+  if (!state.isPlaying) setPlaying(true);
+}
+
+/* ---------- Playback State & Song-by-Song / Shelf Navigation ---------- */
+function setPlaying(playing, silentIfUnloaded = false) {
   if (state.activeIndex < 0) {
-    // If user presses Play before picking a spine, start with the first record
-    handleSpineSelect(0);
+    if (!silentIfUnloaded && state.albums.length) {
+      handleSpineSelect(0);
+    }
     return;
   }
 
@@ -579,20 +1204,46 @@ function setPlaying(playing) {
   dom.playerCard.classList.toggle("is-playing", playing);
   dom.statusPill.classList.toggle("is-playing", playing);
 
-  dom.playerEyebrow.textContent = playing ? "NOW SPINNING" : "CUED ON DECK";
-  dom.deckStatusLabel.textContent = playing
-    ? `SPINNING · ${state.albums[state.activeIndex].code}`
-    : `PAUSED · ${state.albums[state.activeIndex].code}`;
+  const album = state.albums[state.activeIndex];
+  if (album) {
+    const trackNum = state.activeTrackIndex + 1;
+    const total = Math.max(1, album.tracks.length);
+    dom.playerEyebrow.textContent = `${playing ? "NOW SPINNING" : "CUED ON DECK"} · ${trackNum}/${total}`;
+    dom.deckStatusLabel.textContent = `${playing ? "SPINNING" : "PAUSED"} · ${album.code}`;
+  }
 
   syncActiveSpineStyles();
 }
 
 function togglePlayPause() {
   if (state.activeIndex < 0) {
-    handleSpineSelect(0);
+    if (state.albums.length) handleSpineSelect(0);
     return;
   }
   setPlaying(!state.isPlaying);
+}
+
+function stepTrack(delta) {
+  if (!state.albums.length) return;
+  if (state.activeIndex < 0) {
+    handleSpineSelect(0);
+    return;
+  }
+
+  const album = state.albums[state.activeIndex];
+  const tracks = album.tracks || [];
+  const nextTrackIdx = state.activeTrackIndex + delta;
+
+  if (nextTrackIdx >= 0 && nextTrackIdx < tracks.length) {
+    selectTrackOnActiveAlbum(nextTrackIdx);
+    return;
+  }
+
+  // At the end (or start) of a vinyl's tracks, move onto the next (or previous) vinyl on the shelf
+  const nextAlbumIdx = (state.activeIndex + (delta > 0 ? 1 : -1) + state.albums.length) % state.albums.length;
+  const targetAlbum = state.albums[nextAlbumIdx];
+  const landingTrackIdx = delta > 0 ? 0 : Math.max(0, (targetAlbum.tracks?.length || 1) - 1);
+  loadAlbumOntoTurntable(nextAlbumIdx, landingTrackIdx, null, true);
 }
 
 function stepShelf(delta) {
@@ -604,7 +1255,36 @@ function stepShelf(delta) {
   handleSpineSelect(nextIdx);
 }
 
-/* ---------- Canvas Waveform (Stage 1 Standby / Preview Trace) ---------- */
+/* ---------- Overlay & Error Helpers ---------- */
+function showAuthOverlay() {
+  dom.authOverlay.hidden = false;
+}
+
+function hideAuthOverlay() {
+  dom.authOverlay.hidden = true;
+}
+
+function showAuthError(msg) {
+  dom.authOverlayError.textContent = msg;
+  dom.authOverlayError.hidden = false;
+}
+
+function hideAuthError() {
+  dom.authOverlayError.textContent = "";
+  dom.authOverlayError.hidden = true;
+}
+
+function showErrorBanner(msg) {
+  dom.errorBannerMsg.textContent = msg;
+  dom.errorBanner.hidden = false;
+}
+
+function hideErrorBanner() {
+  dom.errorBannerMsg.textContent = "";
+  dom.errorBanner.hidden = true;
+}
+
+/* ---------- Canvas Waveform (Stage 2 Standby Trace; Stage 3 Wires AnalyserNode) ---------- */
 function startWaveformLoop() {
   const canvas = dom.waveformCanvas;
   const ctx = canvas.getContext("2d");
@@ -626,7 +1306,6 @@ function startWaveformLoop() {
 
     ctx.clearRect(0, 0, w, h);
 
-    // Subtle center baseline
     ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -634,10 +1313,9 @@ function startWaveformLoop() {
     ctx.lineTo(w, midY);
     ctx.stroke();
 
-    // Waveform bars / trace
-    const accent = getComputedStyle(document.documentElement)
-      .getPropertyValue("--accent-color")
-      .trim() || "#d97745";
+    const accent =
+      getComputedStyle(document.documentElement).getPropertyValue("--accent-color").trim() ||
+      "#d97745";
 
     const barCount = 76;
     const step = w / barCount;
@@ -676,8 +1354,10 @@ function bindEvents() {
   dom.btnViewPile.addEventListener("click", () => setViewMode("pile"));
 
   dom.btnPlayPause.addEventListener("click", togglePlayPause);
-  dom.btnPrev.addEventListener("click", () => stepShelf(-1));
-  dom.btnNext.addEventListener("click", () => stepShelf(1));
+  dom.btnPrev.addEventListener("click", () => stepTrack(-1));
+  dom.btnNext.addEventListener("click", () => stepTrack(1));
+  dom.btnPrevLp.addEventListener("click", () => stepShelf(-1));
+  dom.btnNextLp.addEventListener("click", () => stepShelf(1));
 
   dom.vinylDisc.addEventListener("click", togglePlayPause);
   dom.vinylDisc.addEventListener("keydown", (e) => {
@@ -687,7 +1367,30 @@ function bindEvents() {
     }
   });
 
-  // Horizontal wheel scrolling convenience for the shelf
+  // Auth controls
+  dom.btnConnectSpotify.addEventListener("click", startSpotifyLogin);
+  dom.btnUseDemo.addEventListener("click", () => {
+    hideAuthOverlay();
+    loadDemoCrate(true);
+  });
+
+  dom.btnAuthAction.addEventListener("click", () => {
+    if (state.mode === "spotify") {
+      logoutToConnectScreen();
+    } else {
+      hideAuthError();
+      showAuthOverlay();
+    }
+  });
+
+  dom.btnDismissError.addEventListener("click", hideErrorBanner);
+
+  // Time-range switch
+  dom.timeRangeSwitch.querySelectorAll(".range-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchTimeRange(btn.dataset.range));
+  });
+
+  // Horizontal wheel scrolling for the shelf
   dom.shelfViewport.addEventListener(
     "wheel",
     (e) => {
@@ -699,16 +1402,19 @@ function bindEvents() {
     { passive: false }
   );
 
-  // Keyboard navigation
+  // Keyboard shortcuts
   window.addEventListener("keydown", (e) => {
     if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+    if (!dom.authOverlay.hidden) return;
     if (e.code === "Space") {
       e.preventDefault();
       togglePlayPause();
     } else if (e.code === "ArrowRight") {
-      stepShelf(1);
+      if (e.shiftKey) stepShelf(1);
+      else stepTrack(1);
     } else if (e.code === "ArrowLeft") {
-      stepShelf(-1);
+      if (e.shiftKey) stepShelf(-1);
+      else stepTrack(-1);
     }
   });
 }
