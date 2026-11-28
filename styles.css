@@ -3,6 +3,18 @@
    Stage 1: Layout, Turntable, Shelf / Pile & Spine-to-Turntable Interaction
    ========================================================================== */
 
+@property --ambient-color {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(217, 119, 69, 0.16);
+}
+
+@property --accent-color {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #d97745;
+}
+
 :root {
   --bg-base: #0c0c0d;
   --bg-elevated: #141416;
@@ -16,6 +28,7 @@
 
   --accent-color: #d97745;
   --accent-soft: rgba(217, 119, 69, 0.16);
+  --ambient-color: rgba(217, 119, 69, 0.16);
   --ambient-rgb: 217, 119, 69;
 
   --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -46,6 +59,7 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
+  transition: background-color 950ms var(--ease-out-expo);
 }
 
 button {
@@ -67,17 +81,18 @@ button {
   z-index: 0;
   background:
     radial-gradient(
-      62% 52% at 50% 34%,
-      rgba(var(--ambient-rgb), 0.11) 0%,
-      rgba(var(--ambient-rgb), 0.03) 44%,
-      transparent 78%
+      64% 56% at 50% 34%,
+      var(--ambient-color) 0%,
+      transparent 76%
     ),
     radial-gradient(
       100% 60% at 50% 100%,
       rgba(255, 255, 255, 0.025) 0%,
       transparent 65%
     );
-  transition: background 900ms var(--ease-out-expo);
+  transition:
+    --ambient-color 950ms var(--ease-out-expo),
+    background-color 950ms var(--ease-out-expo);
 }
 
 .film-grain {
@@ -938,7 +953,9 @@ button {
     transform 360ms var(--ease-out-expo),
     box-shadow 360ms var(--ease-out-expo),
     opacity 320ms var(--ease-out-expo),
-    filter 320ms var(--ease-out-expo);
+    filter 320ms var(--ease-out-expo),
+    background-color 650ms var(--ease-out-expo),
+    color 450ms ease;
   flex-shrink: 0;
 }
 

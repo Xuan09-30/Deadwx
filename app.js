@@ -690,6 +690,7 @@ async function connectAndLoadSpotify() {
     state.activeIndex = -1;
     state.activeTrackIndex = 0;
     renderCollection();
+    hydrateSpineColors(state.albums);
 
     // Auto-load currently playing album onto the turntable if user is listening now
     if (currentRes && currentRes.item && currentRes.item.album) {
@@ -747,6 +748,7 @@ async function switchTimeRange(newRange) {
     const keptIdx = prevAlbumId ? state.albums.findIndex((a) => a.spotifyId === prevAlbumId) : -1;
     state.activeIndex = keptIdx;
     renderCollection();
+    hydrateSpineColors(state.albums);
   } catch (err) {
     showErrorBanner(err.message || "Failed to switch Spotify time range.");
   }
@@ -912,6 +914,7 @@ function loadDemoCrate(showStatusDemo = true) {
 function logoutToConnectScreen(errorMessage = "") {
   clearTokens();
   setPlaying(false, true);
+  applyRgbTheme(DEFAULT_THEME_RGB);
   loadDemoCrate(false);
   if (errorMessage) {
     showAuthError(errorMessage);
@@ -1123,8 +1126,228 @@ function updateActiveAlbumUI(album) {
   dom.playerCover.src = album.coverUrl;
   dom.playerCard.classList.add("has-album");
 
-  document.documentElement.style.setProperty("--accent-color", album.accent || "#d97745");
+  applyAlbumColorTheme(album);
   updateActiveTrackUI(album);
+}
+
+/* ==========================================================================
+   Stage 4: Dominant Cover Color Extraction & Page Theme Matching
+   ========================================================================== */
+
+const DEFAULT_THEME_RGB = { r: 217, g: 119, b: 69 };
+const extractedColorCache = new Map();
+let activeColorRequestId = 0;
+
+function extractDominantColor(imageUrl) {
+  if (!imageUrl) {
+    return Promise.resolve({ ...DEFAULT_THEME_RGB });
+  }
+  if (extractedColorCache.has(imageUrl)) {
+    return extractedColorCache.get(imageUrl);
+  }
+
+  const promise = new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+
+    img.onload = () => {
+      try {
+        const sampleSize = 48;
+        const canvas = document.createElement("canvas");
+        canvas.width = sampleSize;
+        canvas.height = sampleSize;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        if (!ctx) {
+          resolve({ ...DEFAULT_THEME_RGB });
+          return;
+        }
+
+        ctx.drawImage(img, 0, 0, sampleSize, sampleSize);
+        const { data } = ctx.getImageData(0, 0, sampleSize, sampleSize);
+        const dominant = computeDominantRgbFromPixels(data);
+        resolve(dominant || { ...DEFAULT_THEME_RGB });
+      } catch {
+        resolve({ ...DEFAULT_THEME_RGB });
+      }
+    };
+
+    img.onerror = () => resolve({ ...DEFAULT_THEME_RGB });
+    img.src = imageUrl;
+  });
+
+  extractedColorCache.set(imageUrl, promise);
+  return promise;
+}
+
+function computeDominantRgbFromPixels(data) {
+  const buckets = new Map();
+  let sumR = 0;
+  let sumG = 0;
+  let sumB = 0;
+  let totalValid = 0;
+
+  for (let i = 0; i < data.length; i += 4) {
+    const a = data[i + 3];
+    if (a < 128) continue;
+
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+
+    sumR += r;
+    sumG += g;
+    sumB += b;
+    totalValid++;
+
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const sat = max === 0 ? 0 : (max - min) / max;
+
+    // Ignore near-pure black and blown-out white when picking characteristic color
+    if (lum < 18 || lum > 242) continue;
+
+    const qr = Math.round(r / 20) * 20;
+    const qg = Math.round(g / 20) * 20;
+    const qb = Math.round(b / 20) * 20;
+    const key = `${qr},${qg},${qb}`;
+
+    // Favor vibrant, mid-tone album hues while respecting dominant area
+    const midWeight = 1 - Math.abs(lum - 130) / 145;
+    const scoreWeight = 1 + sat * 3.2 + Math.max(0, midWeight) * 0.9;
+
+    const bucket = buckets.get(key) || { r: 0, g: 0, b: 0, count: 0, score: 0 };
+    bucket.r += r;
+    bucket.g += g;
+    bucket.b += b;
+    bucket.count += 1;
+    bucket.score += scoreWeight;
+    buckets.set(key, bucket);
+  }
+
+  if (buckets.size === 0) {
+    if (!totalValid) return null;
+    return {
+      r: Math.round(sumR / totalValid),
+      g: Math.round(sumG / totalValid),
+      b: Math.round(sumB / totalValid),
+    };
+  }
+
+  let best = null;
+  for (const bucket of buckets.values()) {
+    if (!best || bucket.score > best.score) {
+      best = bucket;
+    }
+  }
+
+  return {
+    r: Math.round(best.r / best.count),
+    g: Math.round(best.g / best.count),
+    b: Math.round(best.b / best.count),
+  };
+}
+
+function rgbToHsl(r, g, b) {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
+
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === rn) h = (gn - bn) / d + (gn < bn ? 6 : 0);
+    else if (max === gn) h = (bn - rn) / d + 2;
+    else h = (rn - gn) / d + 4;
+    h /= 6;
+  }
+
+  return { h: h * 360, s: s * 100, l: l * 100 };
+}
+
+function hslToRgb(h, s, l) {
+  const sn = s / 100;
+  const ln = l / 100;
+  const c = (1 - Math.abs(2 * ln - 1)) * sn;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = ln - c / 2;
+  let rp = 0;
+  let gp = 0;
+  let bp = 0;
+
+  if (h < 60) { rp = c; gp = x; }
+  else if (h < 120) { rp = x; gp = c; }
+  else if (h < 180) { gp = c; bp = x; }
+  else if (h < 240) { gp = x; bp = c; }
+  else if (h < 300) { rp = x; bp = c; }
+  else { rp = c; bp = x; }
+
+  return {
+    r: Math.round((rp + m) * 255),
+    g: Math.round((gp + m) * 255),
+    b: Math.round((bp + m) * 255),
+  };
+}
+
+function applyRgbTheme({ r, g, b }) {
+  const hsl = rgbToHsl(r, g, b);
+  // Keep accents readable on the dark listening-room backdrop
+  const accentL = Math.max(54, Math.min(72, hsl.l));
+  const accentS = hsl.s < 12 ? hsl.s : Math.max(38, Math.min(82, hsl.s));
+  const accent = hslToRgb(hsl.h, accentS, accentL);
+
+  // Subtle dark editorial page tint derived from cover color mixed into #0c0c0d
+  const bgR = Math.round(12 + r * 0.085);
+  const bgG = Math.round(12 + g * 0.085);
+  const bgB = Math.round(13 + b * 0.085);
+
+  const root = document.documentElement;
+  root.style.setProperty("--bg-base", `rgb(${bgR}, ${bgG}, ${bgB})`);
+  root.style.setProperty("--ambient-rgb", `${accent.r}, ${accent.g}, ${accent.b}`);
+  root.style.setProperty("--ambient-color", `rgba(${accent.r}, ${accent.g}, ${accent.b}, 0.2)`);
+  root.style.setProperty("--accent-color", `rgb(${accent.r}, ${accent.g}, ${accent.b})`);
+  root.style.setProperty("--accent-soft", `rgba(${accent.r}, ${accent.g}, ${accent.b}, 0.17)`);
+}
+
+async function applyAlbumColorTheme(album) {
+  const reqId = ++activeColorRequestId;
+  const rgb = await extractDominantColor(album?.coverUrl);
+  if (reqId !== activeColorRequestId) return;
+  applyRgbTheme(rgb || DEFAULT_THEME_RGB);
+}
+
+async function hydrateSpineColors(albums) {
+  const queue = [...albums];
+  const workers = Array.from({ length: 4 }, async () => {
+    while (queue.length) {
+      const album = queue.shift();
+      if (!album || !album.coverUrl) continue;
+      const rgb = await extractDominantColor(album.coverUrl);
+      if (!rgb) continue;
+
+      const bgHex = `rgb(${rgb.r}, ${rgb.g}, ${rgb.b})`;
+      const lum = 0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b;
+      const fgHex = lum > 148 ? "#141416" : "#f4f1ea";
+
+      album.spineBg = bgHex;
+      album.spineFg = fgHex;
+
+      const idx = state.albums.indexOf(album);
+      if (idx >= 0) {
+        const el = dom.recordShelf.querySelector(`.record-spine[data-index="${idx}"]`);
+        if (el) {
+          el.style.setProperty("--spine-bg", bgHex);
+          el.style.setProperty("--spine-fg", fgHex);
+        }
+      }
+    }
+  });
+  await Promise.all(workers);
 }
 
 function updateActiveTrackUI(album) {
