@@ -53,6 +53,20 @@
       <div class="top-bar__right">
         <button
           type="button"
+          class="catalog-search-btn"
+          id="btnOpenSearch"
+          title="Search any song or album on Spotify (S)"
+        >
+          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <span>SEARCH</span>
+          <kbd class="search-kbd">S</kbd>
+        </button>
+
+        <button
+          type="button"
           class="live-pill is-active"
           id="btnLiveSync"
           aria-pressed="true"
@@ -357,6 +371,36 @@
           OPEN ALBUM IN SPOTIFY ↗
         </a>
       </div>
+    </div>
+  </div>
+
+  <!-- Spotify Catalog Search Modal -->
+  <div class="sleeve-modal" id="searchModal" role="dialog" aria-modal="true" aria-labelledby="searchModalTitle" hidden>
+    <div class="search-card">
+      <div class="search-card__top">
+        <div class="search-card__eyebrow mono-label" id="searchModalTitle">COUNTER SEARCH // FULL SPOTIFY CATALOG</div>
+        <button type="button" class="sleeve-card__close" id="btnCloseSearch" aria-label="Close catalog search">
+          ESC
+        </button>
+      </div>
+      <div class="search-input-row">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input
+          type="search"
+          id="catalogSearchInput"
+          class="search-input"
+          placeholder="Search any song, album, or artist..."
+          autocomplete="off"
+          spellcheck="false"
+        />
+      </div>
+      <div class="search-status mono-label" id="catalogSearchStatus">
+        TYPE TO SEARCH SPOTIFY'S CATALOG — CLICK ANY RESULT TO PRESS &amp; SPIN
+      </div>
+      <div class="search-results" id="catalogSearchResults"></div>
     </div>
   </div>
 

@@ -414,10 +414,17 @@ const dom = {
   volumeSlider: document.getElementById("volumeSlider"),
   volumeReadout: document.getElementById("volumeReadout"),
 
+  btnOpenSearch: document.getElementById("btnOpenSearch"),
   btnLiveSync: document.getElementById("btnLiveSync"),
   statusPill: document.getElementById("statusPill"),
   statusText: document.getElementById("statusText"),
   btnAuthAction: document.getElementById("btnAuthAction"),
+
+  searchModal: document.getElementById("searchModal"),
+  btnCloseSearch: document.getElementById("btnCloseSearch"),
+  catalogSearchInput: document.getElementById("catalogSearchInput"),
+  catalogSearchStatus: document.getElementById("catalogSearchStatus"),
+  catalogSearchResults: document.getElementById("catalogSearchResults"),
 
   sleeveModal: document.getElementById("sleeveModal"),
   sleeveModalCover: document.getElementById("sleeveModalCover"),
@@ -2408,6 +2415,298 @@ function startWaveformLoop() {
   requestAnimationFrame(drawFrame);
 }
 
+/* ==========================================================================
+   Spotify Catalog Counter Search (/v1/search?type=album,track)
+   ========================================================================== */
+
+let catalogSearchDebounce = null;
+let catalogSearchSeq = 0;
+
+function openSearchModal() {
+  dom.searchModal.hidden = false;
+  if (state.mode !== "spotify") {
+    dom.catalogSearchStatus.textContent =
+      "DEMO MODE — CONNECT SPOTIFY TO SEARCH THE FULL CATALOG (SHOWING LOCAL CRATE MATCHES)";
+  } else if (!dom.catalogSearchInput.value.trim()) {
+    dom.catalogSearchStatus.textContent =
+      "TYPE TO SEARCH SPOTIFY'S CATALOG — CLICK ANY RESULT TO PRESS & SPIN";
+  }
+  window.setTimeout(() => dom.catalogSearchInput.focus(), 20);
+}
+
+function closeSearchModal() {
+  dom.searchModal.hidden = true;
+}
+
+function scheduleCatalogSearch(rawQuery) {
+  window.clearTimeout(catalogSearchDebounce);
+  const q = String(rawQuery || "").trim();
+
+  if (!q) {
+    catalogSearchSeq++;
+    dom.catalogSearchResults.innerHTML = "";
+    dom.catalogSearchStatus.textContent =
+      state.mode === "spotify"
+        ? "TYPE TO SEARCH SPOTIFY'S CATALOG — CLICK ANY RESULT TO PRESS & SPIN"
+        : "DEMO MODE — CONNECT SPOTIFY TO SEARCH THE FULL CATALOG";
+    return;
+  }
+
+  if (state.mode !== "spotify") {
+    renderDemoSearchResults(q);
+    return;
+  }
+
+  dom.catalogSearchStatus.textContent = `SEARCHING SPOTIFY FOR "${q.toUpperCase()}"...`;
+  catalogSearchDebounce = window.setTimeout(() => runCatalogSearch(q), 300);
+}
+
+function renderDemoSearchResults(query) {
+  const q = query.toLowerCase();
+  const matches = state.albums
+    .map((alb, idx) => ({ alb, idx }))
+    .filter(
+      ({ alb }) =>
+        alb.album.toLowerCase().includes(q) ||
+        alb.artist.toLowerCase().includes(q) ||
+        alb.tracks.some((t) => t.name.toLowerCase().includes(q))
+    );
+
+  dom.catalogSearchResults.innerHTML = "";
+  dom.catalogSearchStatus.textContent = matches.length
+    ? `${matches.length} DEMO CRATE MATCHES (CONNECT SPOTIFY FOR FULL CATALOG)`
+    : "NO DEMO MATCHES — CONNECT SPOTIFY TO SEARCH ALL SONGS & ALBUMS";
+
+  matches.forEach(({ alb, idx }) => {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "search-result-row";
+    row.innerHTML = `
+      <img class="search-result-row__art" src="${alb.coverUrl}" alt="" />
+      <div class="search-result-row__info">
+        <div class="search-result-row__title">${escapeHtml(alb.album)}</div>
+        <div class="search-result-row__sub">${escapeHtml(alb.artist)}</div>
+      </div>
+      <span class="search-result-row__action">SPIN LP</span>
+    `;
+    row.addEventListener("click", () => {
+      unlockAudioOnGesture();
+      closeSearchModal();
+      loadAlbumOntoTurntable(idx, 0, null, true);
+    });
+    dom.catalogSearchResults.appendChild(row);
+  });
+}
+
+async function runCatalogSearch(query) {
+  const seq = ++catalogSearchSeq;
+  try {
+    const data = await spotifyFetch(
+      `/v1/search?q=${encodeURIComponent(query)}&type=album,track&limit=6`
+    );
+    if (seq !== catalogSearchSeq) return;
+
+    const albums = data?.albums?.items || [];
+    const tracks = data?.tracks?.items || [];
+    renderSpotifySearchResults(albums, tracks, query);
+  } catch (err) {
+    if (seq !== catalogSearchSeq) return;
+    dom.catalogSearchStatus.textContent = err.message || "Search failed. Please try again.";
+    dom.catalogSearchResults.innerHTML = "";
+  }
+}
+
+function renderSpotifySearchResults(albums, tracks, query) {
+  dom.catalogSearchResults.innerHTML = "";
+  const total = albums.length + tracks.length;
+  dom.catalogSearchStatus.textContent = total
+    ? `${albums.length} ALBUMS · ${tracks.length} TRACKS FOR "${query.toUpperCase()}"`
+    : `NO RESULTS FOUND FOR "${query.toUpperCase()}"`;
+
+  if (albums.length) {
+    const group = document.createElement("div");
+    group.innerHTML = `<div class="search-group__label mono-label">ALBUMS</div>`;
+    albums.forEach((alb) => {
+      const cover = alb.images?.[2]?.url || alb.images?.[1]?.url || alb.images?.[0]?.url || "";
+      const artist = (alb.artists || []).map((a) => a.name).join(", ") || "Unknown Artist";
+      const year = alb.release_date ? alb.release_date.slice(0, 4) : "";
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "search-result-row";
+      row.innerHTML = `
+        <img class="search-result-row__art" src="${cover}" alt="" />
+        <div class="search-result-row__info">
+          <div class="search-result-row__title">${escapeHtml(alb.name)}</div>
+          <div class="search-result-row__sub">${escapeHtml(artist)}${year ? ` · ${year}` : ""}</div>
+        </div>
+        <span class="search-result-row__action">SPIN LP</span>
+      `;
+      row.addEventListener("click", () => selectSearchedAlbum(alb));
+      group.appendChild(row);
+    });
+    dom.catalogSearchResults.appendChild(group);
+  }
+
+  if (tracks.length) {
+    const group = document.createElement("div");
+    group.innerHTML = `<div class="search-group__label mono-label">SONGS</div>`;
+    tracks.forEach((tr) => {
+      const cover =
+        tr.album?.images?.[2]?.url ||
+        tr.album?.images?.[1]?.url ||
+        tr.album?.images?.[0]?.url ||
+        "";
+      const artist = (tr.artists || []).map((a) => a.name).join(", ") || "Unknown Artist";
+      const albumName = tr.album?.name || "";
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "search-result-row";
+      row.innerHTML = `
+        <img class="search-result-row__art" src="${cover}" alt="" />
+        <div class="search-result-row__info">
+          <div class="search-result-row__title">${escapeHtml(tr.name)}</div>
+          <div class="search-result-row__sub">${escapeHtml(artist)}${albumName ? ` · ${escapeHtml(albumName)}` : ""}</div>
+        </div>
+        <span class="search-result-row__action">SPIN SONG</span>
+      `;
+      row.addEventListener("click", () => selectSearchedTrack(tr));
+      group.appendChild(row);
+    });
+    dom.catalogSearchResults.appendChild(group);
+  }
+}
+
+async function selectSearchedAlbum(rawAlbum) {
+  unlockAudioOnGesture();
+  closeSearchModal();
+
+  if (state.filterQuery) {
+    dom.crateFilterInput.value = "";
+    applyCrateFilter("");
+  }
+
+  let albIdx = state.albums.findIndex((a) => a.spotifyId === rawAlbum.id);
+  if (albIdx < 0) {
+    const coverUrl =
+      rawAlbum.images?.[0]?.url ||
+      rawAlbum.images?.[1]?.url ||
+      rawAlbum.images?.[2]?.url ||
+      "";
+    const swatch = getDeterministicSwatch(rawAlbum.id, 0);
+    const newEntry = {
+      id: `sp-${rawAlbum.id}`,
+      spotifyId: rawAlbum.id,
+      code: "DWX-01",
+      album: rawAlbum.name,
+      artist: (rawAlbum.artists || []).map((a) => a.name).join(", ") || "Unknown Artist",
+      coverUrl,
+      albumUrl: rawAlbum.external_urls?.spotify || `https://open.spotify.com/album/${rawAlbum.id}`,
+      totalTracks: rawAlbum.total_tracks || 1,
+      releaseDate: rawAlbum.release_date || "",
+      spineBg: swatch.bg,
+      spineFg: swatch.fg,
+      accent: swatch.accent,
+      spineWidth: 40,
+      spineHeight: 176,
+      pileTilt: -1.5,
+      pileY: 0,
+      tracks: [],
+      fullTracksLoaded: false,
+    };
+
+    try {
+      const res = await spotifyFetch(`/v1/albums/${rawAlbum.id}/tracks?limit=50`);
+      const items = res?.items || [];
+      newEntry.tracks = items.map((t) => ({
+        id: t.id,
+        name: t.name,
+        artist: (t.artists || []).map((a) => a.name).join(", ") || newEntry.artist,
+        durationMs: t.duration_ms || 0,
+        trackNumber: t.track_number || 1,
+        spotifyUrl: t.external_urls?.spotify || `https://open.spotify.com/track/${t.id}`,
+        previewUrl: t.preview_url || null,
+        played: false,
+        source: "search",
+      }));
+      newEntry.fullTracksLoaded = true;
+    } catch {
+      newEntry.tracks = [
+        {
+          id: rawAlbum.id,
+          name: rawAlbum.name,
+          artist: newEntry.artist,
+          durationMs: 30000,
+          trackNumber: 1,
+          spotifyUrl: newEntry.albumUrl,
+          previewUrl: null,
+          played: false,
+          source: "search",
+        },
+      ];
+    }
+
+    state.albums.unshift(newEntry);
+    state.albums.forEach((a, i) => {
+      a.code = `DWX-${String(i + 1).padStart(2, "0")}`;
+    });
+    renderCollection();
+    hydrateSpineColors([newEntry]);
+    albIdx = 0;
+  }
+
+  loadAlbumOntoTurntable(albIdx, 0, null, true);
+}
+
+function selectSearchedTrack(rawTrack) {
+  unlockAudioOnGesture();
+  closeSearchModal();
+
+  if (!rawTrack?.album?.id) return;
+
+  if (state.filterQuery) {
+    dom.crateFilterInput.value = "";
+    applyCrateFilter("");
+  }
+
+  const albId = rawTrack.album.id;
+  let albIdx = state.albums.findIndex((a) => a.spotifyId === albId);
+
+  if (albIdx < 0) {
+    const merged = groupTracksIntoAlbums([], [], { item: rawTrack });
+    if (!merged.length) return;
+    merged[0].tracks.forEach((t) => {
+      t.played = false;
+      t.source = "search";
+    });
+    state.albums.unshift(merged[0]);
+    state.albums.forEach((a, i) => {
+      a.code = `DWX-${String(i + 1).padStart(2, "0")}`;
+    });
+    renderCollection();
+    hydrateSpineColors([state.albums[0]]);
+    albIdx = 0;
+  }
+
+  const album = state.albums[albIdx];
+  let trackIdx = album.tracks.findIndex((t) => t.id === rawTrack.id);
+  if (trackIdx < 0) {
+    album.tracks.unshift({
+      id: rawTrack.id,
+      name: rawTrack.name,
+      artist: (rawTrack.artists || []).map((a) => a.name).join(", ") || album.artist,
+      durationMs: rawTrack.duration_ms || 0,
+      trackNumber: rawTrack.track_number || 1,
+      spotifyUrl: rawTrack.external_urls?.spotify || `https://open.spotify.com/track/${rawTrack.id}`,
+      previewUrl: rawTrack.preview_url || null,
+      played: false,
+      source: "search",
+    });
+    trackIdx = 0;
+  }
+
+  loadAlbumOntoTurntable(albIdx, trackIdx, null, true);
+}
+
 /* ---------- Event Listeners ---------- */
 function bindEvents() {
   dom.btnViewShelf.addEventListener("click", () => setViewMode("shelf"));
@@ -2421,6 +2720,13 @@ function bindEvents() {
 
   dom.btnCrackleToggle.addEventListener("click", toggleCrackle);
   dom.btnLiveSync.addEventListener("click", toggleLiveSync);
+
+  dom.btnOpenSearch.addEventListener("click", openSearchModal);
+  dom.btnCloseSearch.addEventListener("click", closeSearchModal);
+  dom.searchModal.addEventListener("click", (e) => {
+    if (e.target === dom.searchModal) closeSearchModal();
+  });
+  dom.catalogSearchInput.addEventListener("input", (e) => scheduleCatalogSearch(e.target.value));
 
   dom.btnSleeveNotes.addEventListener("click", openSleeveModal);
   dom.btnCloseSleeve.addEventListener("click", closeSleeveModal);
@@ -2492,7 +2798,18 @@ function bindEvents() {
 
   // Keyboard shortcuts
   window.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      if (!dom.authOverlay.hidden) return;
+      e.preventDefault();
+      openSearchModal();
+      return;
+    }
+
     if (e.key === "Escape") {
+      if (!dom.searchModal.hidden) {
+        closeSearchModal();
+        return;
+      }
       if (!dom.sleeveModal.hidden) {
         closeSleeveModal();
         return;
@@ -2506,11 +2823,14 @@ function bindEvents() {
     }
 
     if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
-    if (!dom.authOverlay.hidden || !dom.sleeveModal.hidden) return;
+    if (!dom.authOverlay.hidden || !dom.sleeveModal.hidden || !dom.searchModal.hidden) return;
 
     if (e.key === "/") {
       e.preventDefault();
       dom.crateFilterInput.focus();
+    } else if (e.key === "s" || e.key === "S") {
+      e.preventDefault();
+      openSearchModal();
     } else if (e.key === "m" || e.key === "M") {
       toggleMute();
     } else if (e.code === "Space") {
