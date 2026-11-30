@@ -364,12 +364,15 @@ const state = {
   lastFrameTime: 0,
   refreshPromise: null,
   playbackRequestId: 0,
-  audioStatus: "idle", // "idle" | "loading" | "playing" | "paused" | "no_preview" | "blocked"
+  audioStatus: "idle", // "idle" | "loading" | "playing" | "paused" | "no_preview" | "blocked" | "live_visual"
   loadedTrackKey: null,
+  hasUserGesture: false,
+  visualSyncOnly: false,
   crackleEnabled: true,
   liveSyncEnabled: true,
   liveSyncTimer: null,
   lastRemoteTrackId: null,
+  lastRemoteIsPlaying: null,
   volume: 0.85,
   isMuted: false,
   filterQuery: "",
@@ -384,8 +387,15 @@ const dom = {
   collectionCountLabel: document.getElementById("collectionCountLabel"),
   timeRangeSwitch: document.getElementById("timeRangeSwitch"),
   collectionHint: document.getElementById("collectionHint"),
-  crateFilterInput: document.getElementById("crateFilterInput"),
-  btnClearFilter: document.getElementById("btnClearFilter"),
+
+  digSearchWrap: document.getElementById("digSearchWrap"),
+  digSearchBox: document.getElementById("digSearchBox"),
+  crateSearchInput: document.getElementById("crateSearchInput"),
+  btnClearSearch: document.getElementById("btnClearSearch"),
+  catalogPopover: document.getElementById("catalogPopover"),
+  btnCloseCatalogPopover: document.getElementById("btnCloseCatalogPopover"),
+  catalogSearchStatus: document.getElementById("catalogSearchStatus"),
+  catalogSearchResults: document.getElementById("catalogSearchResults"),
 
   turntable: document.getElementById("turntable"),
   vinylDisc: document.getElementById("vinylDisc"),
@@ -414,17 +424,11 @@ const dom = {
   volumeSlider: document.getElementById("volumeSlider"),
   volumeReadout: document.getElementById("volumeReadout"),
 
-  btnOpenSearch: document.getElementById("btnOpenSearch"),
   btnLiveSync: document.getElementById("btnLiveSync"),
+  liveSyncLabel: document.getElementById("liveSyncLabel"),
   statusPill: document.getElementById("statusPill"),
   statusText: document.getElementById("statusText"),
   btnAuthAction: document.getElementById("btnAuthAction"),
-
-  searchModal: document.getElementById("searchModal"),
-  btnCloseSearch: document.getElementById("btnCloseSearch"),
-  catalogSearchInput: document.getElementById("catalogSearchInput"),
-  catalogSearchStatus: document.getElementById("catalogSearchStatus"),
-  catalogSearchResults: document.getElementById("catalogSearchResults"),
 
   sleeveModal: document.getElementById("sleeveModal"),
   sleeveModalCover: document.getElementById("sleeveModalCover"),
@@ -539,18 +543,17 @@ async function startSpotifyLogin() {
   hideAuthError();
   hideErrorBanner();
 
-  let clientId = getEffectiveClientId();
-  if (!clientId && dom.clientIdInput) {
-    const entered = dom.clientIdInput.value.trim();
-    if (entered && entered !== "YOUR_SPOTIFY_CLIENT_ID") {
-      localStorage.setItem(STORAGE_KEYS.clientId, entered);
-      clientId = entered;
+  if (dom.clientIdInput) {
+    const typed = dom.clientIdInput.value.trim();
+    if (typed && typed !== "YOUR_SPOTIFY_CLIENT_ID") {
+      localStorage.setItem(STORAGE_KEYS.clientId, typed);
     }
   }
 
+  const clientId = getEffectiveClientId();
   if (!clientId) {
     if (dom.authClientIdWrap) dom.authClientIdWrap.hidden = false;
-    showAuthError("Please enter your Spotify Client ID (or add it to a gitignored config.js file).");
+    showAuthError("Please enter your Spotify Client ID above to connect.");
     dom.clientIdInput?.focus();
     return;
   }
@@ -607,7 +610,7 @@ async function handleOAuthCallback() {
   try {
     const clientId = getEffectiveClientId();
     if (!clientId) {
-      throw new Error("Missing Spotify Client ID. Add it to config.js or enter it below.");
+      throw new Error("Missing Spotify Client ID. Enter it above and reconnect.");
     }
 
     const body = new URLSearchParams({
@@ -644,7 +647,7 @@ async function refreshAccessToken(refreshToken) {
   if (!refreshToken) throw new Error("Session expired. Please reconnect Spotify.");
 
   const clientId = getEffectiveClientId();
-  if (!clientId) throw new Error("Missing Spotify Client ID. Please reconnect.");
+  if (!clientId) throw new Error("Please enter your Spotify Client ID to reconnect.");
 
   if (!state.refreshPromise) {
     state.refreshPromise = (async () => {
@@ -694,6 +697,7 @@ async function spotifyFetch(endpoint, allowRetry = true) {
 
   const res = await fetch(`https://api.spotify.com${endpoint}`, {
     headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
   });
 
   if (res.status === 204) return null;
@@ -746,7 +750,7 @@ async function connectAndLoadSpotify() {
       spotifyFetch("/v1/me"),
       spotifyFetch(`/v1/me/top/tracks?limit=50&time_range=${state.timeRange}`),
       spotifyFetch("/v1/me/player/recently-played?limit=50"),
-      spotifyFetch("/v1/me/player/currently-playing").catch(() => null),
+      spotifyFetch("/v1/me/player/currently-playing?additional_types=track").catch(() => null),
     ]);
 
     state.mode = "spotify";
@@ -782,14 +786,26 @@ async function connectAndLoadSpotify() {
       const currentAlbId = currentRes.item.album.id;
       const currentTrackId = currentRes.item.id;
       state.lastRemoteTrackId = currentTrackId;
+      state.lastRemoteIsPlaying = currentRes.is_playing !== false;
+      updateLiveBadge(state.lastRemoteIsPlaying);
+
       const albIdx = state.albums.findIndex((a) => a.spotifyId === currentAlbId);
       if (albIdx >= 0) {
         const trackIdx = Math.max(
           0,
           state.albums[albIdx].tracks.findIndex((t) => t.id === currentTrackId)
         );
-        loadAlbumOntoTurntable(albIdx, trackIdx, null, currentRes.is_playing !== false);
+        // Load visually on startup without tripping browser autoplay / AudioContext warnings
+        loadAlbumOntoTurntable(
+          albIdx,
+          trackIdx,
+          null,
+          currentRes.is_playing !== false,
+          !state.hasUserGesture
+        );
       }
+    } else {
+      updateLiveBadge(false);
     }
 
     startLiveSync();
@@ -1115,7 +1131,13 @@ function handleSpineSelect(index, spineEl) {
   loadAlbumOntoTurntable(index, 0, spineEl, true);
 }
 
-function loadAlbumOntoTurntable(index, trackIndex = 0, spineEl = null, shouldPlay = true) {
+function loadAlbumOntoTurntable(
+  index,
+  trackIndex = 0,
+  spineEl = null,
+  shouldPlay = true,
+  visualOnly = false
+) {
   const album = state.albums[index];
   if (!album) return;
 
@@ -1123,12 +1145,13 @@ function loadAlbumOntoTurntable(index, trackIndex = 0, spineEl = null, shouldPla
   state.activeTrackIndex = Math.max(0, Math.min(trackIndex, Math.max(0, album.tracks.length - 1)));
   state.elapsedSeconds = 0;
   state.loadedTrackKey = null;
+  state.visualSyncOnly = Boolean(visualOnly);
   pauseAudio();
   dom.waveformTimeLabel.textContent = "00:00";
 
   // Pre-warm iTunes 30s preview lookup while the vinyl flies onto the platter
   const targetTrack = album.tracks?.[state.activeTrackIndex];
-  if (targetTrack && shouldPlay) {
+  if (targetTrack && shouldPlay && !visualOnly) {
     lookupItunesPreview(album, targetTrack);
   }
 
@@ -1144,11 +1167,11 @@ function loadAlbumOntoTurntable(index, trackIndex = 0, spineEl = null, shouldPla
   }
 
   syncActiveSpineStyles();
-  animateRecordToTurntable(album, targetSpine, shouldPlay);
+  animateRecordToTurntable(album, targetSpine, shouldPlay, visualOnly);
   hydrateAlbumTracks(album);
 }
 
-function animateRecordToTurntable(album, sourceEl, shouldPlay = true) {
+function animateRecordToTurntable(album, sourceEl, shouldPlay = true, visualOnly = false) {
   dom.flyingLayer.innerHTML = "";
   state.isAnimatingFlight = true;
 
@@ -1219,8 +1242,8 @@ function animateRecordToTurntable(album, sourceEl, shouldPlay = true) {
     dom.vinylDisc.classList.remove("is-hidden-for-flight");
     dom.vinylDisc.classList.add("is-loaded");
     state.isAnimatingFlight = false;
-    if (shouldPlay) playNeedleDropSound();
-    setPlaying(shouldPlay);
+    if (shouldPlay && !visualOnly) playNeedleDropSound();
+    setPlaying(shouldPlay, false, visualOnly);
   };
 }
 
@@ -1519,15 +1542,18 @@ function renderTrackStrip(album) {
   }
 }
 
-function selectTrackOnActiveAlbum(trackIdx) {
+function selectTrackOnActiveAlbum(trackIdx, shouldPlay = true, visualOnly = false) {
   const album = state.albums[state.activeIndex];
   if (!album || !album.tracks.length) return;
   if (trackIdx < 0 || trackIdx >= album.tracks.length) return;
 
-  unlockAudioOnGesture();
+  if (!visualOnly) {
+    unlockAudioOnGesture();
+  }
   state.activeTrackIndex = trackIdx;
   state.elapsedSeconds = 0;
   state.loadedTrackKey = null;
+  state.visualSyncOnly = Boolean(visualOnly);
   dom.waveformTimeLabel.textContent = "00:00";
 
   // Subtle tonearm cue hop when moving between songs on the same vinyl
@@ -1539,7 +1565,7 @@ function selectTrackOnActiveAlbum(trackIdx) {
   }
 
   updateActiveTrackUI(album);
-  setPlaying(true);
+  setPlaying(shouldPlay, false, visualOnly);
 }
 
 /* ==========================================================================
@@ -1563,7 +1589,7 @@ audioEngine.el.preload = "auto";
 audioEngine.el.volume = 0.85;
 
 audioEngine.el.addEventListener("ended", () => {
-  if (state.isPlaying) {
+  if (state.isPlaying && !state.visualSyncOnly) {
     stepTrack(1);
   }
 });
@@ -1571,7 +1597,7 @@ audioEngine.el.addEventListener("ended", () => {
 audioEngine.el.addEventListener("error", () => {
   // Ignore spurious errors when src was intentionally cleared or paused
   if (!audioEngine.el.getAttribute("src")) return;
-  if (state.isPlaying) {
+  if (state.isPlaying && !state.visualSyncOnly) {
     state.loadedTrackKey = null;
     state.audioStatus = "no_preview";
     updateDeckStatusText();
@@ -1579,7 +1605,7 @@ audioEngine.el.addEventListener("error", () => {
 });
 
 function ensureAudioGraph() {
-  if (audioEngine.initialized) return;
+  if (audioEngine.initialized || !state.hasUserGesture) return;
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   if (!AudioCtx) return;
 
@@ -1601,6 +1627,7 @@ function ensureAudioGraph() {
 }
 
 function unlockAudioOnGesture() {
+  state.hasUserGesture = true;
   ensureAudioGraph();
   if (audioEngine.ctx && audioEngine.ctx.state === "suspended") {
     audioEngine.ctx.resume().catch(() => {});
@@ -1839,8 +1866,13 @@ function updateDeckStatusText() {
   if (!state.isPlaying) {
     dom.deckStatusLabel.textContent =
       state.audioStatus === "blocked"
-        ? `CUED · CLICK PLAY FOR AUDIO`
+        ? "CUED · CLICK PLAY FOR AUDIO"
         : `PAUSED · ${album.code}`;
+    return;
+  }
+
+  if (state.visualSyncOnly) {
+    dom.deckStatusLabel.textContent = `LIVE ON SPOTIFY · ${album.code} · PRESS PLAY TO PREVIEW`;
     return;
   }
 
@@ -1861,7 +1893,7 @@ function updateDeckStatusText() {
 }
 
 /* ---------- Playback State & Song-by-Song / Shelf Navigation ---------- */
-function setPlaying(playing, silentIfUnloaded = false) {
+function setPlaying(playing, silentIfUnloaded = false, visualOnly = false) {
   if (state.activeIndex < 0) {
     if (!silentIfUnloaded && state.albums.length) {
       handleSpineSelect(0);
@@ -1870,12 +1902,14 @@ function setPlaying(playing, silentIfUnloaded = false) {
   }
 
   state.isPlaying = playing;
+  state.visualSyncOnly = Boolean(visualOnly && playing);
 
   dom.turntable.classList.toggle("is-spinning", playing);
   dom.turntable.classList.toggle("is-paused", !playing);
   dom.turntable.classList.toggle("is-tonearm-engaged", playing);
 
-  dom.playerCard.classList.toggle("is-playing", playing);
+  // Show Pause icon only when local preview audio is playing; keep Play icon in visual-sync mode
+  dom.playerCard.classList.toggle("is-playing", playing && !state.visualSyncOnly);
   dom.statusPill.classList.toggle("is-playing", playing);
 
   const album = state.albums[state.activeIndex];
@@ -1885,9 +1919,14 @@ function setPlaying(playing, silentIfUnloaded = false) {
     dom.playerEyebrow.textContent = `${playing ? "NOW SPINNING" : "CUED ON DECK"} · ${trackNum}/${total}`;
   }
 
-  if (playing) {
-    if (state.audioStatus === "blocked") state.audioStatus = "loading";
+  if (playing && !state.visualSyncOnly) {
+    if (state.audioStatus === "blocked" || state.audioStatus === "live_visual") {
+      state.audioStatus = "loading";
+    }
     playActiveTrackAudio();
+  } else if (playing && state.visualSyncOnly) {
+    pauseAudio();
+    state.audioStatus = "live_visual";
   } else {
     pauseAudio();
   }
@@ -1919,10 +1958,8 @@ function ensureCrackleBuffer(ctx) {
   let lastOut = 0;
   for (let i = 0; i < length; i++) {
     const white = Math.random() * 2 - 1;
-    // Soft brownian surface warmth
     lastOut = (lastOut + 0.03 * white) / 1.03;
     let sample = lastOut * 1.4;
-    // Occasional tiny dust micro-pop
     if (Math.random() < 0.00055) {
       sample += (Math.random() * 2 - 1) * 0.55;
     }
@@ -1933,13 +1970,12 @@ function ensureCrackleBuffer(ctx) {
 }
 
 function playNeedleDropSound() {
-  if (!state.crackleEnabled || state.isMuted) return;
+  if (!state.crackleEnabled || state.isMuted || !state.hasUserGesture) return;
   if (!audioEngine.ctx || audioEngine.ctx.state !== "running") return;
 
   const ctx = audioEngine.ctx;
   const now = ctx.currentTime;
 
-  // Low stylus thud
   const osc = ctx.createOscillator();
   const thudGain = ctx.createGain();
   osc.type = "sine";
@@ -1955,7 +1991,6 @@ function playNeedleDropSound() {
   osc.start(now);
   osc.stop(now + 0.14);
 
-  // Tiny groove entry tick
   const tickLen = Math.floor(ctx.sampleRate * 0.025);
   const tickBuf = ctx.createBuffer(1, tickLen, ctx.sampleRate);
   const ch = tickBuf.getChannelData(0);
@@ -1978,6 +2013,7 @@ function playNeedleDropSound() {
 function syncCrackleLoop() {
   const shouldRun =
     state.isPlaying &&
+    !state.visualSyncOnly &&
     state.crackleEnabled &&
     !state.isMuted &&
     audioEngine.ctx &&
@@ -2034,13 +2070,24 @@ function toggleCrackle() {
 }
 
 /* ==========================================================================
-   Feature 3: Live "Now Playing" Auto-Sync (Polls every 20s)
+   Feature 3: Real-Time Live "Now Playing" Auto-Sync (3.5s + focus/visibility)
    ========================================================================== */
+
+function updateLiveBadge(isRemotePlaying) {
+  if (!dom.liveSyncLabel) return;
+  if (!state.liveSyncEnabled) {
+    dom.liveSyncLabel.textContent = "LIVE OFF";
+    dom.btnLiveSync.classList.remove("is-active");
+    return;
+  }
+  dom.btnLiveSync.classList.add("is-active");
+  dom.liveSyncLabel.textContent = isRemotePlaying ? "LIVE · ON AIR" : "LIVE";
+}
 
 function startLiveSync() {
   stopLiveSync();
   if (state.mode !== "spotify" || !state.liveSyncEnabled) return;
-  state.liveSyncTimer = window.setInterval(pollCurrentlyPlaying, 20_000);
+  state.liveSyncTimer = window.setInterval(pollCurrentlyPlaying, 3500);
 }
 
 function stopLiveSync() {
@@ -2052,8 +2099,8 @@ function stopLiveSync() {
 
 function toggleLiveSync() {
   state.liveSyncEnabled = !state.liveSyncEnabled;
-  dom.btnLiveSync.classList.toggle("is-active", state.liveSyncEnabled);
   dom.btnLiveSync.setAttribute("aria-pressed", String(state.liveSyncEnabled));
+  updateLiveBadge(Boolean(state.lastRemoteIsPlaying));
   if (state.liveSyncEnabled && state.mode === "spotify") {
     startLiveSync();
     pollCurrentlyPlaying();
@@ -2065,17 +2112,49 @@ function toggleLiveSync() {
 async function pollCurrentlyPlaying() {
   if (state.mode !== "spotify" || !state.liveSyncEnabled || document.hidden) return;
   try {
-    const currentRes = await spotifyFetch("/v1/me/player/currently-playing");
-    if (!currentRes || !currentRes.item || !currentRes.item.album) return;
+    const currentRes = await spotifyFetch(
+      "/v1/me/player/currently-playing?additional_types=track"
+    );
+
+    if (!currentRes || !currentRes.item || !currentRes.item.album) {
+      if (state.lastRemoteIsPlaying) {
+        state.lastRemoteIsPlaying = false;
+        updateLiveBadge(false);
+        if (state.visualSyncOnly && state.isPlaying) {
+          setPlaying(false, true);
+        }
+      }
+      return;
+    }
 
     const track = currentRes.item;
-    if (track.id === state.lastRemoteTrackId) return;
+    const remotePlaying = currentRes.is_playing !== false;
+    updateLiveBadge(remotePlaying);
+
+    const trackChanged = track.id !== state.lastRemoteTrackId;
+    const playStateChanged = remotePlaying !== state.lastRemoteIsPlaying;
+    if (!trackChanged && !playStateChanged) return;
+
     state.lastRemoteTrackId = track.id;
+    state.lastRemoteIsPlaying = remotePlaying;
+
+    // Keep local audio running only if the user is actively listening to a DEADWX preview
+    const keepLocalPreview = !audioEngine.el.paused && !state.visualSyncOnly;
+    const useVisualOnly = !keepLocalPreview;
+
+    // If only play/pause changed on the same currently synced track, mirror it cleanly
+    const activeAlbum = state.albums[state.activeIndex];
+    const activeTrack = activeAlbum?.tracks?.[state.activeTrackIndex];
+    if (!trackChanged && playStateChanged && activeTrack?.id === track.id) {
+      if (useVisualOnly) {
+        setPlaying(remotePlaying, true, true);
+      }
+      return;
+    }
 
     const albId = track.album.id;
     let albIdx = state.albums.findIndex((a) => a.spotifyId === albId);
 
-    // If the currently playing album isn't in the current shelf yet, prepend it
     if (albIdx < 0) {
       const merged = groupTracksIntoAlbums([], [], currentRes);
       if (merged.length) {
@@ -2106,7 +2185,13 @@ async function pollCurrentlyPlaying() {
         });
         trackIdx = 0;
       }
-      loadAlbumOntoTurntable(albIdx, trackIdx, null, currentRes.is_playing !== false);
+
+      // If same vinyl is already on the platter, switch tracks smoothly without re-flying the disc
+      if (albIdx === state.activeIndex && !state.isAnimatingFlight) {
+        selectTrackOnActiveAlbum(trackIdx, remotePlaying, useVisualOnly);
+      } else {
+        loadAlbumOntoTurntable(albIdx, trackIdx, null, remotePlaying, useVisualOnly);
+      }
     }
   } catch {
     // Silent background polling
@@ -2204,7 +2289,7 @@ function toggleMute() {
 function applyCrateFilter(query) {
   state.filterQuery = query;
   const q = String(query || "").trim().toLowerCase();
-  dom.btnClearFilter.hidden = q.length === 0;
+  dom.btnClearSearch.hidden = q.length === 0;
 
   const spines = dom.recordShelf.querySelectorAll(".record-spine");
   let visibleCount = 0;
@@ -2232,6 +2317,12 @@ function togglePlayPause() {
     if (state.albums.length) handleSpineSelect(0);
     return;
   }
+  if (state.isPlaying && state.visualSyncOnly) {
+    state.visualSyncOnly = false;
+    setPlaying(true, false, false);
+    playNeedleDropSound();
+    return;
+  }
   setPlaying(!state.isPlaying);
 }
 
@@ -2252,7 +2343,6 @@ function stepTrack(delta) {
     return;
   }
 
-  // At the end (or start) of a vinyl's tracks, move onto the next (or previous) vinyl on the shelf
   const nextAlbumIdx = (state.activeIndex + (delta > 0 ? 1 : -1) + state.albums.length) % state.albums.length;
   const targetAlbum = state.albums[nextAlbumIdx];
   const landingTrackIdx = delta > 0 ? 0 : Math.max(0, (targetAlbum.tracks?.length || 1) - 1);
@@ -2272,7 +2362,11 @@ function stepShelf(delta) {
 /* ---------- Overlay & Error Helpers ---------- */
 function showAuthOverlay() {
   if (dom.authClientIdWrap) {
-    dom.authClientIdWrap.hidden = Boolean(getEffectiveClientId());
+    dom.authClientIdWrap.hidden = false;
+    const currentId = getEffectiveClientId();
+    if (dom.clientIdInput && currentId && !dom.clientIdInput.value) {
+      dom.clientIdInput.value = currentId;
+    }
   }
   dom.authOverlay.hidden = false;
 }
@@ -2313,6 +2407,7 @@ function startWaveformLoop() {
 
     const hasLiveAudio =
       state.isPlaying &&
+      !state.visualSyncOnly &&
       audioEngine.initialized &&
       audioEngine.analyser &&
       !audioEngine.el.paused;
@@ -2379,7 +2474,6 @@ function startWaveformLoop() {
         ctx.stroke();
       }
 
-      // Subtle progress bar along the bottom edge of the waveform
       const progress = Math.max(0, Math.min(1, audioCur / audioDur));
       ctx.fillStyle = accent;
       ctx.globalAlpha = 0.65;
@@ -2390,14 +2484,14 @@ function startWaveformLoop() {
         const x = i * step + step * 0.5;
         let amp = 2;
 
-        if (state.isPlaying && state.audioStatus === "loading") {
-          amp = 3 + Math.abs(Math.sin(i * 0.25 + state.waveformPhase)) * 8;
+        if (state.isPlaying && (state.audioStatus === "loading" || state.visualSyncOnly)) {
+          amp = 3 + Math.abs(Math.sin(i * 0.25 + state.waveformPhase)) * (state.visualSyncOnly ? 10 : 8);
         } else if (state.activeIndex >= 0) {
           amp = 3 + Math.abs(Math.sin(i * 0.35)) * 2.5;
         }
 
         ctx.strokeStyle =
-          state.isPlaying && state.audioStatus === "loading"
+          state.isPlaying && (state.audioStatus === "loading" || state.visualSyncOnly)
             ? accent
             : "rgba(242, 239, 233, 0.24)";
         ctx.lineWidth = 3;
@@ -2416,49 +2510,37 @@ function startWaveformLoop() {
 }
 
 /* ==========================================================================
-   Spotify Catalog Counter Search (/v1/search?type=album,track)
+   Unified Dig Search & Spotify Catalog Popover (/v1/search?type=album,track)
    ========================================================================== */
 
 let catalogSearchDebounce = null;
 let catalogSearchSeq = 0;
 
-function openSearchModal() {
-  dom.searchModal.hidden = false;
-  if (state.mode !== "spotify") {
-    dom.catalogSearchStatus.textContent =
-      "DEMO MODE — CONNECT SPOTIFY TO SEARCH THE FULL CATALOG (SHOWING LOCAL CRATE MATCHES)";
-  } else if (!dom.catalogSearchInput.value.trim()) {
-    dom.catalogSearchStatus.textContent =
-      "TYPE TO SEARCH SPOTIFY'S CATALOG — CLICK ANY RESULT TO PRESS & SPIN";
-  }
-  window.setTimeout(() => dom.catalogSearchInput.focus(), 20);
+function closeCatalogPopover() {
+  dom.catalogPopover.hidden = true;
 }
 
-function closeSearchModal() {
-  dom.searchModal.hidden = true;
-}
-
-function scheduleCatalogSearch(rawQuery) {
+function handleDigSearchInput(rawQuery) {
+  applyCrateFilter(rawQuery);
   window.clearTimeout(catalogSearchDebounce);
-  const q = String(rawQuery || "").trim();
 
+  const q = String(rawQuery || "").trim();
   if (!q) {
     catalogSearchSeq++;
     dom.catalogSearchResults.innerHTML = "";
-    dom.catalogSearchStatus.textContent =
-      state.mode === "spotify"
-        ? "TYPE TO SEARCH SPOTIFY'S CATALOG — CLICK ANY RESULT TO PRESS & SPIN"
-        : "DEMO MODE — CONNECT SPOTIFY TO SEARCH THE FULL CATALOG";
+    closeCatalogPopover();
     return;
   }
+
+  dom.catalogPopover.hidden = false;
 
   if (state.mode !== "spotify") {
     renderDemoSearchResults(q);
     return;
   }
 
-  dom.catalogSearchStatus.textContent = `SEARCHING SPOTIFY FOR "${q.toUpperCase()}"...`;
-  catalogSearchDebounce = window.setTimeout(() => runCatalogSearch(q), 300);
+  dom.catalogSearchStatus.textContent = `SEARCHING SPOTIFY CATALOG FOR "${q.toUpperCase()}"...`;
+  catalogSearchDebounce = window.setTimeout(() => runCatalogSearch(q), 280);
 }
 
 function renderDemoSearchResults(query) {
@@ -2491,7 +2573,7 @@ function renderDemoSearchResults(query) {
     `;
     row.addEventListener("click", () => {
       unlockAudioOnGesture();
-      closeSearchModal();
+      clearSearchAndClose();
       loadAlbumOntoTurntable(idx, 0, null, true);
     });
     dom.catalogSearchResults.appendChild(row);
@@ -2520,8 +2602,8 @@ function renderSpotifySearchResults(albums, tracks, query) {
   dom.catalogSearchResults.innerHTML = "";
   const total = albums.length + tracks.length;
   dom.catalogSearchStatus.textContent = total
-    ? `${albums.length} ALBUMS · ${tracks.length} TRACKS FOR "${query.toUpperCase()}"`
-    : `NO RESULTS FOUND FOR "${query.toUpperCase()}"`;
+    ? `SPOTIFY CATALOG · ${albums.length} ALBUMS · ${tracks.length} SONGS`
+    : `NO SPOTIFY RESULTS FOR "${query.toUpperCase()}"`;
 
   if (albums.length) {
     const group = document.createElement("div");
@@ -2576,14 +2658,15 @@ function renderSpotifySearchResults(albums, tracks, query) {
   }
 }
 
+function clearSearchAndClose() {
+  dom.crateSearchInput.value = "";
+  applyCrateFilter("");
+  closeCatalogPopover();
+}
+
 async function selectSearchedAlbum(rawAlbum) {
   unlockAudioOnGesture();
-  closeSearchModal();
-
-  if (state.filterQuery) {
-    dom.crateFilterInput.value = "";
-    applyCrateFilter("");
-  }
+  clearSearchAndClose();
 
   let albIdx = state.albums.findIndex((a) => a.spotifyId === rawAlbum.id);
   if (albIdx < 0) {
@@ -2659,14 +2742,9 @@ async function selectSearchedAlbum(rawAlbum) {
 
 function selectSearchedTrack(rawTrack) {
   unlockAudioOnGesture();
-  closeSearchModal();
+  clearSearchAndClose();
 
   if (!rawTrack?.album?.id) return;
-
-  if (state.filterQuery) {
-    dom.crateFilterInput.value = "";
-    applyCrateFilter("");
-  }
 
   const albId = rawTrack.album.id;
   let albIdx = state.albums.findIndex((a) => a.spotifyId === albId);
@@ -2709,6 +2787,14 @@ function selectSearchedTrack(rawTrack) {
 
 /* ---------- Event Listeners ---------- */
 function bindEvents() {
+  window.addEventListener(
+    "pointerdown",
+    () => {
+      state.hasUserGesture = true;
+    },
+    { passive: true }
+  );
+
   dom.btnViewShelf.addEventListener("click", () => setViewMode("shelf"));
   dom.btnViewPile.addEventListener("click", () => setViewMode("pile"));
 
@@ -2721,12 +2807,37 @@ function bindEvents() {
   dom.btnCrackleToggle.addEventListener("click", toggleCrackle);
   dom.btnLiveSync.addEventListener("click", toggleLiveSync);
 
-  dom.btnOpenSearch.addEventListener("click", openSearchModal);
-  dom.btnCloseSearch.addEventListener("click", closeSearchModal);
-  dom.searchModal.addEventListener("click", (e) => {
-    if (e.target === dom.searchModal) closeSearchModal();
+  // Sync immediately when returning from the Spotify app to this browser tab
+  window.addEventListener("focus", () => {
+    if (state.mode === "spotify" && state.liveSyncEnabled) {
+      pollCurrentlyPlaying();
+    }
   });
-  dom.catalogSearchInput.addEventListener("input", (e) => scheduleCatalogSearch(e.target.value));
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && state.mode === "spotify" && state.liveSyncEnabled) {
+      pollCurrentlyPlaying();
+    }
+  });
+
+  // Unified Dig / Spotify Catalog Search
+  dom.digSearchBox.addEventListener("click", () => dom.crateSearchInput.focus());
+  dom.crateSearchInput.addEventListener("focus", () => {
+    if (dom.crateSearchInput.value.trim()) {
+      dom.catalogPopover.hidden = false;
+    }
+  });
+  dom.crateSearchInput.addEventListener("input", (e) => handleDigSearchInput(e.target.value));
+  dom.btnClearSearch.addEventListener("click", (e) => {
+    e.stopPropagation();
+    clearSearchAndClose();
+    dom.crateSearchInput.focus();
+  });
+  dom.btnCloseCatalogPopover.addEventListener("click", closeCatalogPopover);
+  document.addEventListener("click", (e) => {
+    if (!dom.digSearchWrap.contains(e.target) && !dom.catalogPopover.contains(e.target)) {
+      closeCatalogPopover();
+    }
+  });
 
   dom.btnSleeveNotes.addEventListener("click", openSleeveModal);
   dom.btnCloseSleeve.addEventListener("click", closeSleeveModal);
@@ -2736,13 +2847,6 @@ function bindEvents() {
 
   dom.volumeSlider.addEventListener("input", (e) => setVolume(e.target.value));
   dom.btnMute.addEventListener("click", toggleMute);
-
-  dom.crateFilterInput.addEventListener("input", (e) => applyCrateFilter(e.target.value));
-  dom.btnClearFilter.addEventListener("click", () => {
-    dom.crateFilterInput.value = "";
-    applyCrateFilter("");
-    dom.crateFilterInput.focus();
-  });
 
   dom.waveformCanvas.addEventListener("click", (e) => {
     if (!audioEngine.el.getAttribute("src")) return;
@@ -2798,39 +2902,33 @@ function bindEvents() {
 
   // Keyboard shortcuts
   window.addEventListener("keydown", (e) => {
+    state.hasUserGesture = true;
+
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
       if (!dom.authOverlay.hidden) return;
       e.preventDefault();
-      openSearchModal();
+      dom.crateSearchInput.focus();
       return;
     }
 
     if (e.key === "Escape") {
-      if (!dom.searchModal.hidden) {
-        closeSearchModal();
-        return;
-      }
       if (!dom.sleeveModal.hidden) {
         closeSleeveModal();
         return;
       }
-      if (document.activeElement === dom.crateFilterInput) {
-        dom.crateFilterInput.value = "";
-        applyCrateFilter("");
-        dom.crateFilterInput.blur();
+      if (!dom.catalogPopover.hidden || document.activeElement === dom.crateSearchInput) {
+        clearSearchAndClose();
+        dom.crateSearchInput.blur();
         return;
       }
     }
 
     if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
-    if (!dom.authOverlay.hidden || !dom.sleeveModal.hidden || !dom.searchModal.hidden) return;
+    if (!dom.authOverlay.hidden || !dom.sleeveModal.hidden) return;
 
-    if (e.key === "/") {
+    if (e.key === "/" || e.key === "s" || e.key === "S") {
       e.preventDefault();
-      dom.crateFilterInput.focus();
-    } else if (e.key === "s" || e.key === "S") {
-      e.preventDefault();
-      openSearchModal();
+      dom.crateSearchInput.focus();
     } else if (e.key === "m" || e.key === "M") {
       toggleMute();
     } else if (e.code === "Space") {

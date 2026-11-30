@@ -5,10 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>DEADWX — Record Shop &amp; Listening Room</title>
   <meta name="description" content="DEADWX is an editorial vinyl record shop and listening room powered by your Spotify history." />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%230c0c0d' stroke='%23f2efe9' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23d97745'/%3E%3Ccircle cx='16' cy='16' r='1.8' fill='%230c0c0d'/%3E%3C/svg%3E"
+  />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,700;1,9..40,400&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=6" />
 </head>
 <body>
   <!-- Subtle grain & dynamic ambient tint backdrop -->
@@ -23,7 +28,7 @@
           <span class="brand-logo__mark" aria-hidden="true"></span>
           <span>DEADWX</span>
         </h1>
-        <span class="brand-tag">REC. SHOP // 04</span>
+        <span class="brand-tag">REC. SHOP</span>
       </div>
 
       <div class="top-bar__center">
@@ -53,28 +58,14 @@
       <div class="top-bar__right">
         <button
           type="button"
-          class="catalog-search-btn"
-          id="btnOpenSearch"
-          title="Search any song or album on Spotify (S)"
-        >
-          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="8"></circle>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-          </svg>
-          <span>SEARCH</span>
-          <kbd class="search-kbd">S</kbd>
-        </button>
-
-        <button
-          type="button"
           class="live-pill is-active"
           id="btnLiveSync"
           aria-pressed="true"
-          title="Auto-sync currently playing Spotify track every 20s"
+          title="Live sync with Spotify playback (polls every 3.5s & on tab focus)"
           hidden
         >
           <span class="live-pill__dot" aria-hidden="true"></span>
-          <span>LIVE</span>
+          <span id="liveSyncLabel">LIVE</span>
         </button>
 
         <div class="status-pill" id="statusPill">
@@ -127,7 +118,7 @@
               class="crackle-toggle is-active"
               id="btnCrackleToggle"
               aria-pressed="true"
-              title="Toggle subtle analog needle-drop & vinyl crackle"
+              title="Toggle subtle analog needle-drop &amp; vinyl crackle"
             >
               CRACKLE
             </button>
@@ -184,7 +175,7 @@
           type="button"
           class="player-card__cover-wrap"
           id="btnSleeveNotes"
-          title="Flip sleeve for liner notes & tracklist"
+          title="Flip sleeve for liner notes &amp; tracklist"
           aria-label="Open album liner notes"
         >
           <img
@@ -307,28 +298,41 @@
           <button type="button" class="range-btn" data-range="long_term" aria-pressed="false">All time</button>
         </div>
 
-        <div class="crate-filter-wrap">
-          <div class="crate-filter">
+        <!-- Unified Dig / Search Bar (Filters Shelf & Searches Full Spotify Catalog) -->
+        <div class="dig-search-wrap" id="digSearchWrap">
+          <div class="dig-search" id="digSearchBox">
+            <svg class="dig-search__icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
             <input
               type="search"
-              id="crateFilterInput"
-              class="crate-filter__input"
-              placeholder="Filter crate (/)"
-              aria-label="Filter albums by title or artist"
+              id="crateSearchInput"
+              class="dig-search__input"
+              placeholder="Search Spotify or shelf (/)"
+              aria-label="Search Spotify catalog or filter shelf"
               autocomplete="off"
               spellcheck="false"
             />
             <button
               type="button"
-              id="btnClearFilter"
-              class="crate-filter__clear"
-              aria-label="Clear crate filter"
+              id="btnClearSearch"
+              class="dig-search__clear"
+              aria-label="Clear search"
               hidden
             >
               ×
             </button>
           </div>
-          <span class="mono-label collection-dock__hint" id="collectionHint">CLICK A SPINE TO SPIN</span>
+
+          <!-- Floating Spotify Catalog Results Popover -->
+          <div class="catalog-popover" id="catalogPopover" role="region" aria-label="Spotify catalog search results" hidden>
+            <div class="catalog-popover__header">
+              <span class="mono-label" id="catalogSearchStatus">SPOTIFY CATALOG</span>
+              <button type="button" class="catalog-popover__close mono-label" id="btnCloseCatalogPopover">ESC</button>
+            </div>
+            <div class="catalog-popover__list" id="catalogSearchResults"></div>
+          </div>
         </div>
       </div>
 
@@ -374,36 +378,6 @@
     </div>
   </div>
 
-  <!-- Spotify Catalog Search Modal -->
-  <div class="sleeve-modal" id="searchModal" role="dialog" aria-modal="true" aria-labelledby="searchModalTitle" hidden>
-    <div class="search-card">
-      <div class="search-card__top">
-        <div class="search-card__eyebrow mono-label" id="searchModalTitle">COUNTER SEARCH // FULL SPOTIFY CATALOG</div>
-        <button type="button" class="sleeve-card__close" id="btnCloseSearch" aria-label="Close catalog search">
-          ESC
-        </button>
-      </div>
-      <div class="search-input-row">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="11" cy="11" r="8"></circle>
-          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-        </svg>
-        <input
-          type="search"
-          id="catalogSearchInput"
-          class="search-input"
-          placeholder="Search any song, album, or artist..."
-          autocomplete="off"
-          spellcheck="false"
-        />
-      </div>
-      <div class="search-status mono-label" id="catalogSearchStatus">
-        TYPE TO SEARCH SPOTIFY'S CATALOG — CLICK ANY RESULT TO PRESS &amp; SPIN
-      </div>
-      <div class="search-results" id="catalogSearchResults"></div>
-    </div>
-  </div>
-
   <!-- Connect Spotify Screen (Shown when logged out) -->
   <div class="auth-overlay" id="authOverlay" role="dialog" aria-modal="true" aria-labelledby="authHeading" hidden>
     <div class="auth-card">
@@ -415,9 +389,9 @@
       <div class="auth-card__scopes mono-label">
         SCOPES: user-top-read · user-read-recently-played · user-read-currently-playing
       </div>
-      <div class="auth-card__client-wrap" id="authClientIdWrap" hidden>
+      <div class="auth-card__client-wrap" id="authClientIdWrap">
         <label class="mono-label auth-card__client-label" for="clientIdInput">
-          SPOTIFY CLIENT ID (SAVED LOCALLY IN BROWSER OR config.js)
+          SPOTIFY CLIENT ID (SAVED PRIVATELY IN YOUR BROWSER)
         </label>
         <input
           type="text"
@@ -443,7 +417,6 @@
   <!-- Floating flying record layer for spine-to-turntable animation -->
   <div class="flying-layer" id="flyingLayer" aria-hidden="true"></div>
 
-  <script src="config.js"></script>
-  <script src="app.js"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>
