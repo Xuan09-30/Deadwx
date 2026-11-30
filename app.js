@@ -3,7 +3,10 @@
    Stage 2: Spotify PKCE Login, Real Listening Data & Song-by-Song Navigation
    ========================================================================== */
 
-const CLIENT_ID = "b2bc47b5021b4ba5affddb7e8e439853";
+const CLIENT_ID =
+  window.DEADWX_CONFIG?.CLIENT_ID ||
+  localStorage.getItem("deadwx_client_id") ||
+  "YOUR_SPOTIFY_CLIENT_ID";
 // Redirect automatically from localhost to 127.0.0.1 because Spotify rejects "localhost" redirect URIs
 if (window.location.hostname === "localhost") {
   window.location.replace(
@@ -21,6 +24,7 @@ const STORAGE_KEYS = {
   tokens: "deadwx_spotify_tokens",
   verifier: "deadwx_pkce_verifier",
   oauthState: "deadwx_pkce_state",
+  clientId: "deadwx_client_id",
 };
 
 const SPINE_SWATCHES = [
@@ -426,6 +430,8 @@ const dom = {
   sleeveModalSpotify: document.getElementById("sleeveModalSpotify"),
 
   authOverlay: document.getElementById("authOverlay"),
+  authClientIdWrap: document.getElementById("authClientIdWrap"),
+  clientIdInput: document.getElementById("clientIdInput"),
   authOverlayError: document.getElementById("authOverlayError"),
   btnConnectSpotify: document.getElementById("btnConnectSpotify"),
   btnUseDemo: document.getElementById("btnUseDemo"),
@@ -507,9 +513,40 @@ function clearTokens() {
   localStorage.removeItem(STORAGE_KEYS.oauthState);
 }
 
+function getEffectiveClientId() {
+  const fromConfig = window.DEADWX_CONFIG?.CLIENT_ID;
+  if (fromConfig && fromConfig !== "YOUR_SPOTIFY_CLIENT_ID") {
+    return fromConfig.trim();
+  }
+  const fromStorage = localStorage.getItem(STORAGE_KEYS.clientId);
+  if (fromStorage && fromStorage !== "YOUR_SPOTIFY_CLIENT_ID") {
+    return fromStorage.trim();
+  }
+  if (CLIENT_ID && CLIENT_ID !== "YOUR_SPOTIFY_CLIENT_ID") {
+    return CLIENT_ID.trim();
+  }
+  return "";
+}
+
 async function startSpotifyLogin() {
   hideAuthError();
   hideErrorBanner();
+
+  let clientId = getEffectiveClientId();
+  if (!clientId && dom.clientIdInput) {
+    const entered = dom.clientIdInput.value.trim();
+    if (entered && entered !== "YOUR_SPOTIFY_CLIENT_ID") {
+      localStorage.setItem(STORAGE_KEYS.clientId, entered);
+      clientId = entered;
+    }
+  }
+
+  if (!clientId) {
+    if (dom.authClientIdWrap) dom.authClientIdWrap.hidden = false;
+    showAuthError("Please enter your Spotify Client ID (or add it to a gitignored config.js file).");
+    dom.clientIdInput?.focus();
+    return;
+  }
 
   const verifier = generateRandomString(64);
   const challenge = await createCodeChallenge(verifier);
@@ -520,7 +557,7 @@ async function startSpotifyLogin() {
 
   const params = new URLSearchParams({
     response_type: "code",
-    client_id: CLIENT_ID,
+    client_id: clientId,
     scope: SPOTIFY_SCOPES,
     redirect_uri: REDIRECT_URI,
     state: oauthState,
@@ -561,8 +598,13 @@ async function handleOAuthCallback() {
   }
 
   try {
+    const clientId = getEffectiveClientId();
+    if (!clientId) {
+      throw new Error("Missing Spotify Client ID. Add it to config.js or enter it below.");
+    }
+
     const body = new URLSearchParams({
-      client_id: CLIENT_ID,
+      client_id: clientId,
       grant_type: "authorization_code",
       code,
       redirect_uri: REDIRECT_URI,
@@ -594,12 +636,15 @@ async function handleOAuthCallback() {
 async function refreshAccessToken(refreshToken) {
   if (!refreshToken) throw new Error("Session expired. Please reconnect Spotify.");
 
+  const clientId = getEffectiveClientId();
+  if (!clientId) throw new Error("Missing Spotify Client ID. Please reconnect.");
+
   if (!state.refreshPromise) {
     state.refreshPromise = (async () => {
       const body = new URLSearchParams({
         grant_type: "refresh_token",
         refresh_token: refreshToken,
-        client_id: CLIENT_ID,
+        client_id: clientId,
       });
 
       const res = await fetch("https://accounts.spotify.com/api/token", {
@@ -2219,6 +2264,9 @@ function stepShelf(delta) {
 
 /* ---------- Overlay & Error Helpers ---------- */
 function showAuthOverlay() {
+  if (dom.authClientIdWrap) {
+    dom.authClientIdWrap.hidden = Boolean(getEffectiveClientId());
+  }
   dom.authOverlay.hidden = false;
 }
 

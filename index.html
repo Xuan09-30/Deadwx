@@ -371,6 +371,19 @@
       <div class="auth-card__scopes mono-label">
         SCOPES: user-top-read · user-read-recently-played · user-read-currently-playing
       </div>
+      <div class="auth-card__client-wrap" id="authClientIdWrap" hidden>
+        <label class="mono-label auth-card__client-label" for="clientIdInput">
+          SPOTIFY CLIENT ID (SAVED LOCALLY IN BROWSER OR config.js)
+        </label>
+        <input
+          type="text"
+          id="clientIdInput"
+          class="auth-card__client-input"
+          placeholder="Paste your Spotify Client ID"
+          autocomplete="off"
+          spellcheck="false"
+        />
+      </div>
       <div class="auth-card__error" id="authOverlayError" hidden></div>
       <div class="auth-card__actions">
         <button type="button" class="btn-spotify" id="btnConnectSpotify">
@@ -386,6 +399,7 @@
   <!-- Floating flying record layer for spine-to-turntable animation -->
   <div class="flying-layer" id="flyingLayer" aria-hidden="true"></div>
 
+  <script src="config.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

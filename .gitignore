@@ -1,0 +1,11 @@
+# Private local configuration (Spotify Client ID, etc.)
+config.js
+.env
+.env.*
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

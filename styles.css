@@ -2059,5 +2059,39 @@ button {
   }
 }
 
+.auth-card__client-wrap {
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.auth-card__client-wrap[hidden] {
+  display: none;
+}
+
+.auth-card__client-label {
+  font-size: 9.5px;
+  color: var(--text-secondary);
+}
+
+.auth-card__client-input {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  outline: none;
+  transition: border-color 200ms ease, background-color 200ms ease;
+}
+
+.auth-card__client-input:focus {
+  border-color: var(--accent-color);
+  background: rgba(255, 255, 255, 0.07);
+}
+
 
 
