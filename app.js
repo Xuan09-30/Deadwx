@@ -1794,6 +1794,7 @@ async function playActiveTrackAudio() {
       state.audioStatus = "playing";
       updateDeckStatusText();
     } catch (err) {
+      if (reqId !== state.playbackRequestId) return;
       handleAudioPlayError(err);
     }
     return;
